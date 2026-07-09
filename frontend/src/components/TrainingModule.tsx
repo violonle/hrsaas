@@ -2,11 +2,6 @@ import React, { useState } from 'react';
 import { GraduationCap, Award, BookOpen, CheckSquare, Plus, FileText, CheckCircle } from 'lucide-react';
 import { Employee } from '../types';
 
-interface TrainingProps {
-  employees: Employee[];
-  darkMode: boolean;
-}
-
 interface Course {
   id: string;
   title: string;
@@ -17,40 +12,45 @@ interface Course {
   attendeesCount: number;
 }
 
-export default function TrainingModule({ employees, darkMode }: TrainingProps) {
-  const [courses, setCourses] = useState<Course[]>([
-    { id: 'tr-1', title: '集团文化使命与合规底线宣导课', lecturer: '王舒雅 (HRBP)', credits: 2, date: '2026-07-15', category: 'onboarding', attendeesCount: 4 },
-    { id: 'tr-2', title: 'React 19 & TypeScript 5 高级架构实战专题', lecturer: '刘卓越 (架构专家)', credits: 5, date: '2026-07-20', category: 'professional', attendeesCount: 8 },
-    { id: 'tr-3', title: '从卓越工程师过渡到技术管理者的软实力突破', lecturer: '徐建华 (CEO)', credits: 4, date: '2026-07-28', category: 'management', attendeesCount: 3 }
-  ]);
+interface TrainingProps {
+  employees: Employee[];
+  courses: Course[];  // Now from props (loaded from API)
+  onCreateCourse: (course: Partial<Course>) => void;
+  onEnrollCourse: (courseId: string, employeeId: string) => void;
+  darkMode: boolean;
+}
 
+export default function TrainingModule({
+  employees,
+  courses,
+  onCreateCourse,
+  onEnrollCourse,
+  darkMode
+}: TrainingProps) {
   const [showAdd, setShowAdd] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newLecturer, setNewLecturer] = useState('');
   const [newCredits, setNewCredits] = useState(3);
   const [newDate, setNewDate] = useState('2026-08-01');
   const [newCategory, setNewCategory] = useState<'onboarding' | 'professional' | 'management'>('professional');
+  const [enrollEmpId, setEnrollEmpId] = useState<string>('');
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim() || !newLecturer.trim()) return;
-
-    const newCourse: Course = {
-      id: `tr-${Date.now()}`,
-      title: newTitle,
-      lecturer: newLecturer,
-      credits: newCredits,
-      date: newDate,
-      category: newCategory,
-      attendeesCount: 0
-    };
-
-    setCourses([...courses, newCourse]);
-    setNewTitle('');
-    setNewLecturer('');
-    setShowAdd(false);
-    console.log(`成功编排并上架了《${newCourse.title}》培训课程`);
+    onCreateCourse({
+      title: newTitle, lecturer: newLecturer, credits: newCredits,
+      date: newDate, category: newCategory,
+    });
+    setNewTitle(''); setNewLecturer(''); setShowAdd(false);
   };
+
+  const handleEnroll = (courseId: string) => {
+    if (!enrollEmpId) { alert('请先选择报名员工'); return; }
+    onEnrollCourse(courseId, enrollEmpId);
+  };
+
+  const totalEnrollments = courses.reduce((sum, c) => sum + c.attendeesCount, 0);
 
   return (
     <div className="space-y-6">
@@ -70,8 +70,8 @@ export default function TrainingModule({ employees, darkMode }: TrainingProps) {
             <GraduationCap className="w-5 h-5" />
           </div>
           <div>
-            <p className={`text-lg font-bold font-mono ${darkMode ? 'text-white' : 'text-slate-800'}`}>11 人</p>
-            <p className="text-[10px] opacity-60">本月报名听课总人次</p>
+            <p className={`text-lg font-bold font-mono ${darkMode ? 'text-white' : 'text-slate-800'}`}>{totalEnrollments} 人</p>
+            <p className="text-[10px] opacity-60">报名听课总人次</p>
           </div>
         </div>
         <div className={`p-4 rounded-xl shadow-xs flex items-center gap-3 ${darkMode ? 'bg-zinc-800' : 'bg-white'}`}>
@@ -79,7 +79,7 @@ export default function TrainingModule({ employees, darkMode }: TrainingProps) {
             <Award className="w-5 h-5 text-emerald-600" />
           </div>
           <div>
-            <p className={`text-lg font-bold font-mono text-emerald-600`}>15 分</p>
+            <p className={`text-lg font-bold font-mono text-emerald-600`}>{courses.length * 3} 分</p>
             <p className="text-[10px] opacity-60">满绩平均学时学分</p>
           </div>
         </div>
@@ -89,7 +89,7 @@ export default function TrainingModule({ employees, darkMode }: TrainingProps) {
       <div className={`p-5 rounded-xl shadow-xs ${darkMode ? 'bg-zinc-800' : 'bg-white'}`}>
         <div className="flex justify-between items-center pb-2">
           <span className={`text-sm font-bold ${darkMode ? 'text-white' : 'text-slate-800'}`}>
-            争湃大学内部知识库与培训排程
+            课程知识库与培训排程
           </span>
           <button
             onClick={() => setShowAdd(!showAdd)}
@@ -103,76 +103,61 @@ export default function TrainingModule({ employees, darkMode }: TrainingProps) {
         </div>
         <div className="my-3" />
 
-        {/* Create Course Form */}
         {showAdd && (
           <form onSubmit={handleCreate} className="p-4 rounded-lg bg-slate-50/50 dark:bg-zinc-900/40 text-xs space-y-3 mt-4">
             <h4 className="text-sm font-bold">策划并上架一门内部专业课</h4>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block text-[10px] opacity-60 mb-1">课程标题 *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="例如: 智能AI工程辅助开发工具链"
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  className={`w-full p-2 rounded border ${darkMode ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white'}`}
-                />
+                <input type="text" required value={newTitle} onChange={(e) => setNewTitle(e.target.value)}
+                  className={`w-full p-2 rounded border ${darkMode ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white'}`} />
               </div>
               <div>
-                <label className="block text-[10px] opacity-60 mb-1">主讲讲师/特邀嘉宾 *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="例如: 张傲天"
-                  value={newLecturer}
-                  onChange={(e) => setNewLecturer(e.target.value)}
-                  className={`w-full p-2 rounded border ${darkMode ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white'}`}
-                />
+                <label className="block text-[10px] opacity-60 mb-1">主讲讲师 *</label>
+                <input type="text" required value={newLecturer} onChange={(e) => setNewLecturer(e.target.value)}
+                  className={`w-full p-2 rounded border ${darkMode ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white'}`} />
               </div>
               <div>
-                <label className="block text-[10px] opacity-60 mb-1">拟定授课时间 *</label>
-                <input
-                  type="date"
-                  required
-                  value={newDate}
-                  onChange={(e) => setNewDate(e.target.value)}
-                  className={`w-full p-2 rounded border ${darkMode ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white'}`}
-                />
+                <label className="block text-[10px] opacity-60 mb-1">授课时间 *</label>
+                <input type="date" required value={newDate} onChange={(e) => setNewDate(e.target.value)}
+                  className={`w-full p-2 rounded border ${darkMode ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white'}`} />
               </div>
             </div>
-
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-[10px] opacity-60 mb-1">课时学分分值 *</label>
-                <input
-                  type="number"
-                  required
-                  value={newCredits}
-                  onChange={(e) => setNewCredits(parseInt(e.target.value) || 0)}
-                  className={`w-full p-2 rounded border ${darkMode ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white'}`}
-                />
+                <label className="block text-[10px] opacity-60 mb-1">课时学分</label>
+                <input type="number" value={newCredits} onChange={(e) => setNewCredits(parseInt(e.target.value) || 0)}
+                  className={`w-full p-2 rounded border ${darkMode ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white'}`} />
               </div>
               <div>
-                <label className="block text-[10px] opacity-60 mb-1">课程分类归属</label>
-                <select
-                  value={newCategory}
-                  onChange={(e) => setNewCategory(e.target.value as any)}
-                  className={`w-full p-2 rounded border ${darkMode ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white'}`}
-                >
-                  <option value="onboarding">新员工融入基础必修</option>
-                  <option value="professional">研发/销售业务专业硬实力提升</option>
-                  <option value="management">核心骨干管理者软实力训战营</option>
+                <label className="block text-[10px] opacity-60 mb-1">课程分类</label>
+                <select value={newCategory} onChange={(e) => setNewCategory(e.target.value as any)}
+                  className={`w-full p-2 rounded border ${darkMode ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white'}`}>
+                  <option value="onboarding">新人必修</option>
+                  <option value="professional">专业硬课</option>
+                  <option value="management">管理训战营</option>
                 </select>
               </div>
             </div>
-
             <div className="flex justify-end gap-1.5">
               <button type="button" onClick={() => setShowAdd(false)} className="px-2 py-1 border rounded dark:text-zinc-300">取消</button>
-              <button type="submit" className={`px-3 py-1 rounded text-white ${darkMode ? 'bg-orange-600' : 'bg-[#002FA7]'}`}>确认盖章发布</button>
+              <button type="submit" className={`px-3 py-1 rounded text-white ${darkMode ? 'bg-orange-600' : 'bg-[#002FA7]'}`}>确认发布</button>
             </div>
           </form>
         )}
+
+        {/* Enroll employee selector */}
+        <div className="flex items-center gap-3 mt-3 text-xs">
+          <span className="font-semibold text-slate-600 dark:text-zinc-400">报名员工：</span>
+          <select value={enrollEmpId} onChange={(e) => setEnrollEmpId(e.target.value)}
+            className={`p-1.5 rounded border text-xs ${darkMode ? 'bg-zinc-900 border-zinc-700 text-white' : 'bg-white border-slate-200'}`}>
+            <option value="">选择员工...</option>
+            {employees.filter(e => e.status !== 'inactive').map(e => (
+              <option key={e.id} value={e.id}>{e.name}</option>
+            ))}
+          </select>
+          <span className="text-[10px] opacity-60">然后点击课程行的"报名"按钮</span>
+        </div>
 
         {/* Courses Table */}
         <div className="overflow-x-auto mt-4 text-xs">
@@ -184,8 +169,8 @@ export default function TrainingModule({ employees, darkMode }: TrainingProps) {
                 <th className="pb-3">学时学分</th>
                 <th className="pb-3">讲课时间</th>
                 <th className="pb-3">课程分类</th>
-                <th className="pb-3">听课登记人次</th>
-                <th className="pb-3 text-right">报名或结业</th>
+                <th className="pb-3">报名人次</th>
+                <th className="pb-3 text-right">操作</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-zinc-700/60">
@@ -209,17 +194,14 @@ export default function TrainingModule({ employees, darkMode }: TrainingProps) {
                       {course.category === 'onboarding' ? '新人必修' : course.category === 'professional' ? '专业硬课' : '管理训战营'}
                     </span>
                   </td>
-                  <td className="py-3 font-mono text-slate-600 dark:text-zinc-300">{course.attendeesCount} 人听课</td>
+                  <td className="py-3 font-mono text-slate-600 dark:text-zinc-300">{course.attendeesCount} 人</td>
                   <td className="py-3 text-right">
                     <button
-                      onClick={() => {
-                        const updated = courses.map(c => c.id === course.id ? { ...c, attendeesCount: c.attendeesCount + 1 } : c);
-                        setCourses(updated);
-                        console.log("听课预登记成功");
-                      }}
-                      className="text-[#002FA7] dark:text-orange-400 hover:underline font-semibold"
+                      onClick={() => handleEnroll(course.id)}
+                      disabled={!enrollEmpId}
+                      className="text-[#002FA7] dark:text-orange-400 hover:underline font-semibold disabled:opacity-40"
                     >
-                      点击代报签到 +
+                      报名
                     </button>
                   </td>
                 </tr>

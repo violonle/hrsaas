@@ -744,6 +744,24 @@ export default function App() {
     } catch (e) { console.error(e); }
   };
 
+  // Training handlers
+  const handleCreateCourse = async (course: any) => {
+    try {
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+      await fetch('/api/training/courses', {
+        method: 'POST', headers,
+        body: JSON.stringify({ name: course.title, teacher: course.lecturer, duration: (course.credits || 3) * 60 })
+      });
+    } catch (e) { console.error(e); }
+  };
+
+  const handleEnrollTraining = async (courseId: string, employeeId: string) => {
+    try {
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+      await fetch('/api/training/enroll', { method: 'POST', headers, body: JSON.stringify({ courseId, employeeId }) });
+    } catch (e) { console.error(e); }
+  };
+
   // Contracts
   const handleAddContract = async (cnt: Partial<ContractRecord>) => {
     try {
@@ -1362,6 +1380,15 @@ export default function App() {
           {activeTab === 'training' && (
             <TrainingModule
               employees={employees}
+              courses={trainingCourses.map((tc: any) => ({
+                id: tc.id, title: tc.title, lecturer: tc.trainer || tc.teacher || '',
+                credits: Math.round((tc.durationHours || tc.duration || 60) / 60),
+                date: tc.date || '',
+                category: tc.category === 'onboarding' ? 'onboarding' as const : tc.category === 'management' ? 'management' as const : 'professional' as const,
+                attendeesCount: tc.enrolledCount || 0,
+              }))}
+              onCreateCourse={handleCreateCourse}
+              onEnrollCourse={handleEnrollTraining}
               darkMode={darkMode}
             />
           )}
