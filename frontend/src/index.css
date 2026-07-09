@@ -1,0 +1,57 @@
+@import "tailwindcss";
+
+@variant dark (&:where(.dark, .dark *));
+
+/* Global elegant styling for forms & inputs to eliminate harsh borders */
+input[type="text"],
+input[type="email"],
+input[type="number"],
+input[type="date"],
+input[type="password"],
+input[type="search"],
+select,
+textarea {
+  border-width: 1px !important;
+  border-color: rgba(226, 232, 240, 0.9) !important; /* soft slate border */
+  border-radius: 0.5rem !important; /* rounded-lg */
+  transition: all 0.2s ease-in-out !important;
+}
+
+input[type="text"]:focus,
+input[type="email"]:focus,
+input[type="number"]:focus,
+input[type="date"]:focus,
+input[type="password"]:focus,
+input[type="search"]:focus,
+select:focus,
+textarea:focus {
+  outline: none !important;
+  border-color: #002FA7 !important; /* primary blue */
+  box-shadow: 0 0 0 4px rgba(0, 47, 167, 0.08) !important;
+}
+
+/* Dark mode overrides */
+.dark input[type="text"],
+.dark input[type="email"],
+.dark input[type="number"],
+.dark input[type="date"],
+.dark input[type="password"],
+.dark input[type="search"],
+.dark select,
+.dark textarea {
+  border-color: rgba(63, 63, 70, 0.5) !important; /* soft zinc border */
+  background-color: rgba(24, 24, 27, 0.9) !important; /* soft dark bg */
+}
+
+.dark input[type="text"]:focus,
+.dark input[type="email"]:focus,
+.dark input[type="number"]:focus,
+.dark input[type="date"]:focus,
+.dark input[type="password"]:focus,
+.dark input[type="search"]:focus,
+.dark select:focus,
+.dark textarea:focus {
+  border-color: #f97316 !important; /* orange-500 */
+  box-shadow: 0 0 0 4px rgba(249, 115, 22, 0.15) !important;
+}
+

@@ -1,0 +1,6 @@
+{
+  "name": "智聚人力资源管理系统",
+  "description": "标准企业级HR核心系统，涵盖组织管理、核心人事、端到端招聘、考勤虚拟打卡、计薪套算发放、KPI/OKR绩效管理及全流程大模型AI智能助手。",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

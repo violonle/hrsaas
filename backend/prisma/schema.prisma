@@ -1,0 +1,586 @@
+// This is your Prisma schema file
+// HR SaaS System - Full Schema
+// Multi-tenant architecture (tenantId reserved on all core tables)
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// ============================================================
+// 1. MULTI-TENANT FOUNDATION
+// ============================================================
+
+model Tenant {
+  id         String   @id @default(uuid())
+  name       String   @unique
+  code       String   @unique // Short identifier, e.g. 'corp_a'
+  status     Int      @default(1) // 1: Active, 0: Suspended
+  createTime DateTime @default(now()) @map("create_time")
+  updateTime DateTime @updatedAt @map("update_time")
+  deleted    Int      @default(0)
+
+  // Relations
+  users       SysUser[]
+  departments OrgDepartment[]
+  employees   Employee[]
+  riskItems   RiskItem[]
+
+  @@map("tenant")
+}
+
+// ============================================================
+// 2. RBAC - Users, Roles, Permissions
+// ============================================================
+
+model SysUser {
+  id         String   @id @default(uuid())
+  tenantId   String   @map("tenant_id")
+  username   String   @unique
+  password   String // bcrypt hashed
+  status     Int      @default(1) // 1: Active, 0: Suspended
+  createTime DateTime @default(now()) @map("create_time")
+  updateTime DateTime @updatedAt @map("update_time")
+  deleted    Int      @default(0)
+
+  // Relations
+  tenant   Tenant       @relation(fields: [tenantId], references: [id])
+  employee Employee?    @relation("UserEmployee")
+  roles    SysUserRole[]
+
+  @@index([tenantId])
+  @@map("sys_user")
+}
+
+model SysRole {
+  id          String   @id @default(uuid())
+  roleName    String   @map("role_name")
+  roleCode    String   @unique @map("role_code") // e.g. 'SUPER_ADMIN', 'HR_ADMIN', 'DEPT_MANAGER', 'EMPLOYEE'
+  description String?
+  status      Int      @default(1)
+  createTime  DateTime @default(now()) @map("create_time")
+  updateTime  DateTime @updatedAt @map("update_time")
+  deleted     Int      @default(0)
+
+  // Relations
+  users       SysUserRole[]
+  permissions SysRolePermission[]
+
+  @@map("sys_role")
+}
+
+model SysPermission {
+  id             String   @id @default(uuid())
+  parentId       String?  @map("parent_id")
+  name           String
+  permissionCode String   @unique @map("permission_code") // e.g. 'employee:read', 'salary:write'
+  type           String // 'MENU', 'BUTTON', 'API'
+  path           String? // Frontend route path or API path
+  icon           String?
+  sort           Int      @default(0)
+  status         Int      @default(1)
+  createTime     DateTime @default(now()) @map("create_time")
+  updateTime     DateTime @updatedAt @map("update_time")
+  deleted        Int      @default(0)
+
+  // Relations
+  parent   SysPermission?      @relation("PermissionTree", fields: [parentId], references: [id])
+  children SysPermission[]     @relation("PermissionTree")
+  roles    SysRolePermission[]
+
+  @@map("sys_permission")
+}
+
+// Many-to-many: User <-> Role
+model SysUserRole {
+  userId String @map("user_id")
+  roleId String @map("role_id")
+
+  user SysUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role SysRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@map("sys_user_role")
+}
+
+// Many-to-many: Role <-> Permission
+model SysRolePermission {
+  roleId       String @map("role_id")
+  permissionId String @map("permission_id")
+
+  role       SysRole       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission SysPermission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("sys_role_permission")
+}
+
+// ============================================================
+// 3. ORGANIZATION MANAGEMENT
+// ============================================================
+
+model OrgDepartment {
+  id             String   @id @default(uuid())
+  tenantId       String   @map("tenant_id")
+  parentId       String?  @map("parent_id") // Null = root department
+  departmentName String   @map("department_name")
+  managerId      String?  @map("manager_id") // FK to Employee
+  sort           Int      @default(0)
+  status         Int      @default(1) // 1: Active, 0: Disabled
+  createTime     DateTime @default(now()) @map("create_time")
+  updateTime     DateTime @updatedAt @map("update_time")
+  deleted        Int      @default(0)
+
+  // Relations
+  tenant    Tenant         @relation(fields: [tenantId], references: [id])
+  parent    OrgDepartment?  @relation("DeptTree", fields: [parentId], references: [id])
+  children  OrgDepartment[] @relation("DeptTree")
+  employees Employee[]      @relation("DeptEmployees")
+  manager   Employee?       @relation("DeptManager", fields: [managerId], references: [id], map: "dept_manager_fk")
+  recruitmentJobs RecruitmentJob[]
+
+  @@index([tenantId])
+  @@index([parentId])
+  @@map("org_department")
+}
+
+// Job Position / 职位库
+model OrgPosition {
+  id           String   @id @default(uuid())
+  positionName String   @map("position_name")
+  positionCode String   @unique @map("position_code")
+  description  String?  @db.Text
+  requirement  String?  @db.Text // 任职要求
+  levelId      String?  @map("level_id") // FK to OrgJobLevel
+  status       Int      @default(1)
+  createTime   DateTime @default(now()) @map("create_time")
+  updateTime   DateTime @updatedAt @map("update_time")
+  deleted      Int      @default(0)
+
+  // Relations
+  level     OrgJobLevel? @relation(fields: [levelId], references: [id])
+  employees Employee[]
+
+  @@map("org_position")
+}
+
+// Job Level / 职级体系
+model OrgJobLevel {
+  id          String   @id @default(uuid())
+  levelName   String   @map("level_name") // e.g. 'P5', '高级工程师'
+  levelCode   String   @unique @map("level_code")
+  description String?
+  sort        Int      @default(0)
+  createTime  DateTime @default(now()) @map("create_time")
+  updateTime  DateTime @updatedAt @map("update_time")
+  deleted     Int      @default(0)
+
+  // Relations
+  positions OrgPosition[]
+  employees Employee[]
+
+  @@map("org_job_level")
+}
+
+// ============================================================
+// 4. EMPLOYEE MANAGEMENT
+// ============================================================
+
+model Employee {
+  id           String   @id @default(uuid())
+  tenantId     String   @map("tenant_id")
+  userId       String?  @unique @map("user_id") // Links to sys_user if they have login access
+  employeeNo   String   @map("employee_no")
+  name         String
+  gender       String // 'MALE', 'FEMALE', 'OTHER'
+  phone        String?
+  email        String?
+  birthday     DateTime?
+  idCard       String?  @map("id_card") // 身份证号 (encrypted in production)
+  education    String?  // 最高学历
+  departmentId String   @map("department_id")
+  positionId   String   @map("position_id")
+  levelId      String?  @map("level_id")
+  entryDate    DateTime @map("entry_date")
+  probationEnd DateTime? @map("probation_end") // 试用期结束日期
+  status       String   @default("PROBATION") // 'PROBATION', 'ACTIVE', 'SUSPENDED', 'TERMINATED'
+  createTime   DateTime @default(now()) @map("create_time")
+  updateTime   DateTime @updatedAt @map("update_time")
+  deleted      Int      @default(0)
+
+  // Relations
+  tenant        Tenant          @relation(fields: [tenantId], references: [id])
+  user          SysUser?        @relation("UserEmployee", fields: [userId], references: [id])
+  department    OrgDepartment   @relation("DeptEmployees", fields: [departmentId], references: [id])
+  position      OrgPosition     @relation(fields: [positionId], references: [id])
+  level         OrgJobLevel?    @relation(fields: [levelId], references: [id])
+  managerOf     OrgDepartment[] @relation("DeptManager")
+  contracts     EmployeeContract[]
+  attendance    AttendanceRecord[]
+  leaveRequests LeaveRequest[]
+  salaries      SalaryRecord[]
+  performance   PerformanceRecord[]
+  statusHistory EmployeeStatusHistory[]
+
+  @@unique([tenantId, employeeNo])
+  @@index([tenantId])
+  @@index([departmentId])
+  @@map("employee")
+}
+
+// Employee lifecycle audit log
+model EmployeeStatusHistory {
+  id             String   @id @default(uuid())
+  employeeId     String   @map("employee_id")
+  actionType     String   @map("action_type") // 'ENTRY', 'TRANSFER', 'PROMOTION', 'REGULARIZE', 'LEAVE'
+  beforeDeptId   String?  @map("before_dept_id")
+  afterDeptId    String?  @map("after_dept_id")
+  beforePosition String?  @map("before_position")
+  afterPosition  String?  @map("after_position")
+  beforeLevel    String?  @map("before_level")
+  afterLevel     String?  @map("after_level")
+  changeDate     DateTime @default(now()) @map("change_date")
+  operatorId     String?  @map("operator_id") // Who made the change
+  remark         String?  @db.Text
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId])
+  @@map("employee_status_history")
+}
+
+// ============================================================
+// 5. CONTRACT MANAGEMENT
+// ============================================================
+
+model EmployeeContract {
+  id               String   @id @default(uuid())
+  employeeId       String   @map("employee_id")
+  contractType     String   @map("contract_type") // 'LABOR', 'FIXED_TERM', 'NON_FIXED_TERM', 'PART_TIME'
+  startDate        DateTime @map("start_date")
+  endDate          DateTime @map("end_date")
+  renewalCount     Int      @default(0) @map("renewal_count")
+  fileUrl          String?  @map("file_url") // OSS URL
+  status           String   @default("ACTIVE") // 'ACTIVE', 'EXPIRED', 'TERMINATED'
+  createTime       DateTime @default(now()) @map("create_time")
+  updateTime       DateTime @updatedAt @map("update_time")
+  deleted          Int      @default(0)
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId])
+  @@map("employee_contract")
+}
+
+// ============================================================
+// 6. RECRUITMENT MANAGEMENT
+// ============================================================
+
+model RecruitmentJob {
+  id           String   @id @default(uuid())
+  position     String
+  departmentId String   @map("department_id")
+  headCount    Int      @default(1) @map("head_count") // 招聘人数
+  requirement  String   @db.Text
+  status       String   @default("OPEN") // 'OPEN', 'CLOSED', 'FULFILLED'
+  createTime   DateTime @default(now()) @map("create_time")
+  updateTime   DateTime @updatedAt @map("update_time")
+  deleted      Int      @default(0)
+
+  department   OrgDepartment @relation(fields: [departmentId], references: [id])
+  candidates Candidate[]
+
+  @@map("recruitment_job")
+}
+
+model Candidate {
+  id          String   @id @default(uuid())
+  jobId       String?  @map("job_id")
+  name        String
+  phone       String?
+  email       String?
+  resumeUrl   String?  @map("resume_url")
+  stage       String   @default("NEW") // 'NEW', 'SCREENING', 'INTERVIEW', 'OFFER', 'HIRED', 'REJECTED'
+  evaluation  String?  @db.Text
+  createTime  DateTime @default(now()) @map("create_time")
+  updateTime  DateTime @updatedAt @map("update_time")
+  deleted     Int      @default(0)
+
+  job       RecruitmentJob? @relation(fields: [jobId], references: [id])
+  interviews Interview[]
+
+  @@map("candidate")
+}
+
+model Interview {
+  id          String   @id @default(uuid())
+  candidateId String   @map("candidate_id")
+  round       Int      @default(1) // 面试轮次
+  scheduledAt DateTime @map("scheduled_at")
+  interviewers String  @db.Text // JSON array of interviewer user IDs
+  result      String?  // 'PASS', 'FAIL', 'PENDING'
+  feedback    String?  @db.Text
+  createTime  DateTime @default(now()) @map("create_time")
+  updateTime  DateTime @updatedAt @map("update_time")
+  deleted     Int      @default(0)
+
+  candidate Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@map("interview")
+}
+
+// ============================================================
+// 7. ATTENDANCE MANAGEMENT
+// ============================================================
+
+model AttendanceRecord {
+  id         String   @id @default(uuid())
+  employeeId String   @map("employee_id")
+  date       DateTime @db.Date
+  clockIn    DateTime? @map("clock_in")
+  clockOut   DateTime? @map("clock_out")
+  status     String   @default("NORMAL") // 'NORMAL', 'LATE', 'EARLY_LEAVE', 'ABSENT', 'ON_LEAVE'
+  createTime DateTime @default(now()) @map("create_time")
+  updateTime DateTime @updatedAt @map("update_time")
+  deleted    Int      @default(0)
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, date])
+  @@index([employeeId])
+  @@map("attendance_record")
+}
+
+model LeaveRequest {
+  id          String   @id @default(uuid())
+  employeeId  String   @map("employee_id")
+  leaveType   String   @map("leave_type") // 'ANNUAL', 'SICK', 'MATERNITY', 'PATERNITY', 'PERSONAL'
+  startDate   DateTime @map("start_date")
+  endDate     DateTime @map("end_date")
+  days        Decimal  @db.Decimal(5, 1)
+  reason      String?  @db.Text
+  status      String   @default("PENDING") // 'PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'
+  approvalId  String?  @map("approval_id")
+  createTime  DateTime @default(now()) @map("create_time")
+  updateTime  DateTime @updatedAt @map("update_time")
+  deleted     Int      @default(0)
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId])
+  @@map("leave_request")
+}
+
+// ============================================================
+// 8. SALARY MANAGEMENT
+// ============================================================
+
+model SalaryRecord {
+  id          String   @id @default(uuid())
+  employeeId  String   @map("employee_id")
+  month       String // Format: 'YYYY-MM'
+  baseSalary  Decimal  @map("base_salary") @db.Decimal(12, 2)
+  bonus       Decimal  @default(0) @db.Decimal(12, 2)
+  deductions  Decimal  @default(0) @db.Decimal(12, 2) // 扣款（迟到、事假等）
+  socialInsurance Decimal @default(0) @map("social_insurance") @db.Decimal(12, 2) // 社保
+  providentFund   Decimal @default(0) @map("provident_fund") @db.Decimal(12, 2)  // 公积金
+  totalSalary Decimal  @map("total_salary") @db.Decimal(12, 2)
+  status      String   @default("DRAFT") // 'DRAFT', 'CONFIRMED', 'PAID'
+  createTime  DateTime @default(now()) @map("create_time")
+  updateTime  DateTime @updatedAt @map("update_time")
+  deleted     Int      @default(0)
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, month])
+  @@index([employeeId])
+  @@map("salary_record")
+}
+
+// Salary adjustment audit log
+model SalaryAdjustmentLog {
+  id             String   @id @default(uuid())
+  employeeId     String   @map("employee_id")
+  beforeBase     Decimal  @map("before_base") @db.Decimal(12, 2)
+  afterBase      Decimal  @map("after_base") @db.Decimal(12, 2)
+  reason         String   @db.Text
+  effectiveDate  DateTime @map("effective_date")
+  approvedBy     String?  @map("approved_by") // Operator user ID
+  createTime     DateTime @default(now()) @map("create_time")
+
+  @@index([employeeId])
+  @@map("salary_adjustment_log")
+}
+
+// ============================================================
+// 9. PERFORMANCE MANAGEMENT
+// ============================================================
+
+model PerformanceCycle {
+  id          String   @id @default(uuid())
+  name        String   // e.g. '2026年Q1绩效'
+  cycleType   String   @map("cycle_type") // 'QUARTERLY', 'ANNUAL'
+  startDate   DateTime @map("start_date")
+  endDate     DateTime @map("end_date")
+  status      String   @default("DRAFT") // 'DRAFT', 'IN_PROGRESS', 'COMPLETED'
+  createTime  DateTime @default(now()) @map("create_time")
+  updateTime  DateTime @updatedAt @map("update_time")
+  deleted     Int      @default(0)
+
+  records PerformanceRecord[]
+
+  @@map("performance_cycle")
+}
+
+model PerformanceRecord {
+  id          String   @id @default(uuid())
+  employeeId  String   @map("employee_id")
+  cycleId     String   @map("cycle_id")
+  selfScore   Decimal? @map("self_score") @db.Decimal(5, 2)
+  managerScore Decimal? @map("manager_score") @db.Decimal(5, 2)
+  finalScore  Decimal? @map("final_score") @db.Decimal(5, 2)
+  result      String?  // 'S', 'A', 'B', 'C', 'D'
+  selfComment    String? @map("self_comment") @db.Text
+  managerComment String? @map("manager_comment") @db.Text
+  status      String   @default("PENDING") // 'PENDING', 'SELF_EVAL', 'MANAGER_EVAL', 'COMPLETED'
+  createTime  DateTime @default(now()) @map("create_time")
+  updateTime  DateTime @updatedAt @map("update_time")
+  deleted     Int      @default(0)
+
+  employee Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  cycle    PerformanceCycle @relation(fields: [cycleId], references: [id])
+
+  @@unique([employeeId, cycleId])
+  @@index([employeeId])
+  @@map("performance_record")
+}
+
+// ============================================================
+// 10. TRAINING MANAGEMENT
+// ============================================================
+
+model TrainingCourse {
+  id          String   @id @default(uuid())
+  name        String
+  teacher     String?
+  duration    Int // Minutes
+  description String?  @db.Text
+  status      Int      @default(1)
+  createTime  DateTime @default(now()) @map("create_time")
+  updateTime  DateTime @updatedAt @map("update_time")
+  deleted     Int      @default(0)
+
+  records TrainingRecord[]
+
+  @@map("training_course")
+}
+
+model TrainingRecord {
+  id         String   @id @default(uuid())
+  courseId   String   @map("course_id")
+  employeeId String   @map("employee_id")
+  status     String   @default("ENROLLED") // 'ENROLLED', 'IN_PROGRESS', 'COMPLETED'
+  score      Decimal? @db.Decimal(5, 2)
+  completedAt DateTime? @map("completed_at")
+  createTime DateTime @default(now()) @map("create_time")
+  updateTime DateTime @updatedAt @map("update_time")
+  deleted    Int      @default(0)
+
+  course TrainingCourse @relation(fields: [courseId], references: [id])
+
+  @@map("training_record")
+}
+
+// ============================================================
+// 11. APPROVAL WORKFLOW
+// ============================================================
+
+model ApprovalProcess {
+  id           String   @id @default(uuid())
+  businessType String   @map("business_type") // 'LEAVE', 'OVERTIME', 'RECRUITMENT', 'PROMOTION', 'OFFER', 'RESIGNATION'
+  name         String
+  nodeConfig   Json     @map("node_config") // Flexible JSON: [{step:1, approverRole:'DEPT_MANAGER', action:'APPROVE'}]
+  status       Int      @default(1) // 1: Active, 0: Disabled
+  createTime   DateTime @default(now()) @map("create_time")
+  updateTime   DateTime @updatedAt @map("update_time")
+  deleted      Int      @default(0)
+
+  @@map("approval_process")
+}
+
+model ApprovalInstance {
+  id             String   @id @default(uuid())
+  processId      String   @map("process_id")
+  businessType   String   @map("business_type")
+  businessId     String   @map("business_id") // FK to the specific request
+  initiatorId    String   @map("initiator_id") // User ID
+  currentNodeIdx Int      @default(0) @map("current_node_idx")
+  status         String   @default("PENDING") // 'PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'
+  createTime     DateTime @default(now()) @map("create_time")
+  updateTime     DateTime @updatedAt @map("update_time")
+
+  logs ApprovalLog[]
+
+  @@map("approval_instance")
+}
+
+model ApprovalLog {
+  id          String   @id @default(uuid())
+  instanceId  String   @map("instance_id")
+  nodeIdx     Int      @map("node_idx")
+  approverId  String   @map("approver_id")
+  action      String // 'APPROVE', 'REJECT', 'DELEGATE'
+  comment     String?  @db.Text
+  createTime  DateTime @default(now()) @map("create_time")
+
+  instance ApprovalInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+
+  @@map("approval_log")
+}
+
+// ============================================================
+// 12. RISK & ENGINE AUDIT (AI 主动洞察引擎+组织风险雷达)
+// ============================================================
+
+model RiskItem {
+  id               String   @id @default(uuid())
+  tenantId         String   @map("tenant_id")
+  riskType         String   @map("risk_type") // e.g. 'overtime_abnormal', 'leave_abnormal', 'contract_expiry'
+  riskLevel        String   @map("risk_level") // 'low', 'medium', 'high'
+  targetType       String   @map("target_type") // 'employee', 'department'
+  targetId         String   @map("target_id")
+  targetName       String   @map("target_name")
+  triggerReason    String   @map("trigger_reason") @db.Text
+  evidenceSummary  Json     @map("evidence_summary") // string[]
+  suggestedActions Json     @map("suggested_actions") // string[]
+  status           String   @default("open") // 'open', 'closed'
+  ownerId          String?  @map("owner_id")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  tenant           Tenant   @relation(fields: [tenantId], references: [id])
+  followups        RiskFollowup[]
+
+  @@index([tenantId])
+  @@map("risk_items")
+}
+
+model RiskFollowup {
+  id             String   @id @default(uuid())
+  riskId         String   @map("risk_id")
+  followupUserId String   @map("followup_user_id")
+  followupAction String   @map("followup_action") @db.Text
+  followupNote   String   @map("followup_note") @db.Text
+  followupStatus String   @map("followup_status") // 'in_progress', 'completed'
+  followupAt     DateTime @default(now()) @map("followup_at")
+
+  risk           RiskItem @relation(fields: [riskId], references: [id], onDelete: Cascade)
+
+  @@index([riskId])
+  @@map("risk_followups")
+}
+
