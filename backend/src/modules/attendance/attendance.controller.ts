@@ -25,14 +25,16 @@ export class AttendanceController {
 
   @Post('clock-in')
   @RequirePermissions('attendance:write')
-  clockIn(@CurrentUser() user: JwtPayload, @Body('date') date: string) {
-    return this.attendanceService.clockIn(user.sub, date);
+  clockIn(@CurrentUser() user: JwtPayload, @Body('date') date: string, @Body('employeeId') employeeId?: string) {
+    const empId = employeeId || user.sub;
+    return this.attendanceService.clockIn(empId, date);
   }
 
   @Post('clock-out')
   @RequirePermissions('attendance:write')
-  clockOut(@CurrentUser() user: JwtPayload, @Body('date') date: string) {
-    return this.attendanceService.clockOut(user.sub, date);
+  clockOut(@CurrentUser() user: JwtPayload, @Body('date') date: string, @Body('employeeId') employeeId?: string) {
+    const empId = employeeId || user.sub;
+    return this.attendanceService.clockOut(empId, date);
   }
 
   // Shift management

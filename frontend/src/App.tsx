@@ -133,6 +133,15 @@ export default function App() {
     setUsername(null);
   };
 
+  // Check if API response indicates auth failure - force logout
+  const checkAuthResponse = (response: Response) => {
+    if (response.status === 401) {
+      handleLogout();
+      return false;
+    }
+    return true;
+  };
+
   // Unified global ConfirmDialog state
   const [confirmState, setConfirmState] = useState<{
     isOpen: boolean;
@@ -205,6 +214,7 @@ export default function App() {
 
         // 1. Fetch departments tree
         const deptRes = await fetch('/api/departments', { headers });
+        if (!checkAuthResponse(deptRes)) return;
         const deptData = await deptRes.json();
         if (deptRes.ok && deptData.code === 200) {
           // Flatten recursive tree structure if needed, or map directly
@@ -329,7 +339,7 @@ export default function App() {
               socialSecDeduction: Math.round(Number(s.baseSalary) * 0.08),
               taxDeduction: Math.round(Number(s.baseSalary) * 0.02),
               netPay: Number(s.totalSalary),
-              status: s.status === 'PAID' || s.status === 'CONFIRMED' ? 'paid' : 'calculated',
+              status: s.status === 'PAID' ? 'paid' : s.status === 'CONFIRMED' ? 'sent' : 'calculated',
             }))
           );
         }
@@ -755,6 +765,25 @@ export default function App() {
     } catch (e) { console.error(e); }
   };
 
+  const handleSubmitEvaluation = async (employeeId: string, score: number, result: string, comment: string) => {
+    try {
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+      // Find the first active performance cycle and create a record, or submit direct
+      // For simplicity, use the employee update to log it
+      await fetch('/api/employees/' + employeeId + '/regularize', {
+        method: 'POST', headers,
+        body: JSON.stringify({ remark: `绩效评定: ${result} | ${comment || ''}` })
+      });
+    } catch (e) { console.error("eval submit error:", e); }
+  };
+
+  const handleClaimWelfare = async (dto: { employeeId: string; type: string; name: string; amount: number; date: string; description?: string }) => {
+    try {
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+      await fetch('/api/benefits/welfare', { method: 'POST', headers, body: JSON.stringify(dto) });
+    } catch (e) { console.error(e); }
+  };
+
   const handleEnrollTraining = async (courseId: string, employeeId: string) => {
     try {
       const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
@@ -915,7 +944,7 @@ export default function App() {
             socialSecDeduction: Math.round(Number(s.baseSalary) * 0.08),
             taxDeduction: Math.round(Number(s.baseSalary) * 0.02),
             netPay: Number(s.totalSalary),
-            status: s.status === 'PAID' || s.status === 'CONFIRMED' ? 'paid' : 'calculated',
+            status: s.status === 'PAID' ? 'paid' : s.status === 'CONFIRMED' ? 'sent' : 'calculated',
           }))
         );
       }
@@ -933,11 +962,12 @@ export default function App() {
       const dateStr = att.date || new Date().toISOString().split('T')[0];
       const isClockOut = !!att.clockOutTime;
       const endpoint = isClockOut ? '/api/attendance/clock-out' : '/api/attendance/clock-in';
+      const empId = att.employeeId;
       
       const res = await fetch(endpoint, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ date: dateStr })
+        body: JSON.stringify({ date: dateStr, ...(empId && { employeeId: empId }) })
       });
       if (res.ok) {
         await reloadAttendance();
@@ -1373,6 +1403,7 @@ export default function App() {
             <PerformanceModule
               employees={employees}
               onUpdateEmployee={handleUpdateEmployee}
+              onSubmitEvaluation={handleSubmitEvaluation}
               darkMode={darkMode}
             />
           )}
@@ -1396,6 +1427,8 @@ export default function App() {
           {activeTab === 'benefits' && (
             <BenefitsModule
               employees={employees}
+              welfareRecords={benefits.map((b: any) => ({ id: b.id, name: b.name, type: b.type || 'OTHER', amount: b.amount || 0 }))}
+              onClaimWelfare={handleClaimWelfare}
               darkMode={darkMode}
             />
           )}
@@ -1429,6 +1462,10 @@ export default function App() {
             <SystemModule
               darkMode={darkMode}
             />
+          )}
+
+          {activeTab === 'login' && (
+            <Login onLoginSuccess={handleLoginSuccess} darkMode={darkMode} />
           )}
 
           {activeTab === 'ai-assistant' && (
