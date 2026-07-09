@@ -190,7 +190,11 @@ export default function App() {
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
   const [payslips, setPayslips] = useState<PaySlipRecord[]>(initialPaySlips);
   const [salaryLogs, setSalaryLogs] = useState<SalaryChangeLog[]>(initialSalaryLogs);
-
+  // Lazy-loaded collections (loaded from backend on mount)
+  const [performancePlans, setPerformancePlans] = useState<PerformancePlan[]>(initialPerformancePlans);
+  const [trainingCourses, setTrainingCourses] = useState<TrainingCourse[]>(initialTrainingCourses);
+  const [exams, setExams] = useState<ExamRecord[]>(initialExams);
+  const [benefits, setBenefits] = useState<BenefitConfig[]>(initialBenefits);
   // Load backend database collections reactively
   useEffect(() => {
     if (!token) return;
