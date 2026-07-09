@@ -9,25 +9,14 @@ import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 export class AiAssistantController {
   constructor(private readonly aiService: AiAssistantService) {}
 
-  /**
-   * 单轮对话
-   * POST /api/ai/chat
-   * Body: { question: string }
-   */
+  /** POST /api/ai/chat - 单轮对话 */
   @Post('chat')
-  async chat(
-    @CurrentUser() user: JwtPayload,
-    @Body('question') question: string,
-  ) {
+  async chat(@CurrentUser() user: JwtPayload, @Body('question') question: string) {
     const answer = await this.aiService.chat(user.tenantId, question);
     return { question, answer };
   }
 
-  /**
-   * 多轮对话（带上下文）
-   * POST /api/ai/chat/session
-   * Body: { history: ChatMessage[], message: string }
-   */
+  /** POST /api/ai/chat/session - 多轮对话 */
   @Post('chat/session')
   async multiTurnChat(
     @CurrentUser() user: JwtPayload,
@@ -42,20 +31,35 @@ export class AiAssistantController {
     };
   }
 
-  /**
-   * 获取 AI 生成的 HR 数据洞察报告
-   * GET /api/ai/insights
-   */
+  /** POST /api/ai/match-resume - 简历匹配分析 */
+  @Post('match-resume')
+  async matchResume(
+    @CurrentUser() user: JwtPayload,
+    @Body('jobId') jobId: string,
+    @Body('candidateIds') candidateIds: string[],
+  ) {
+    const result = await this.aiService.matchResume(user.tenantId, jobId, candidateIds || []);
+    return { result };
+  }
+
+  /** POST /api/ai/predict-turnover - 离职风险预测 */
+  @Post('predict-turnover')
+  async predictTurnover(
+    @CurrentUser() user: JwtPayload,
+    @Body('employeeId') employeeId: string,
+  ) {
+    const result = await this.aiService.predictTurnover(user.tenantId, employeeId);
+    return { result };
+  }
+
+  /** GET /api/ai/insights - HR数据洞察 */
   @Get('insights')
   async getInsights(@CurrentUser() user: JwtPayload) {
     const insights = await this.aiService.generateHrInsights(user.tenantId);
     return { insights };
   }
 
-  /**
-   * 获取推荐问题列表
-   * GET /api/ai/suggested-questions
-   */
+  /** GET /api/ai/suggested-questions - 推荐问题 */
   @Get('suggested-questions')
   getSuggestedQuestions() {
     return { questions: this.aiService.getSuggestedQuestions() };

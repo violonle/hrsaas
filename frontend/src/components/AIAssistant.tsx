@@ -39,25 +39,24 @@ export default function AIAssistant({ employees, darkMode }: AIAssistantProps) {
     setIsChatLoading(true);
 
     try {
-      const response = await fetch('/api/gemini/chat', {
+      const response = await fetch('/api/ai/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          action: 'general',
-          prompt: userMsg
+          question: userMsg
         })
       });
 
       const data = await response.json();
-      if (data.success) {
+      if (data.answer) {
         setChatMessages(prev => [...prev, { sender: 'ai', text: data.answer }]);
       } else {
-        setChatMessages(prev => [...prev, { sender: 'ai', text: `AI 响应失败: ${data.message}` }]);
+        setChatMessages(prev => [...prev, { sender: 'ai', text: `AI 响应失败` }]);
       }
     } catch (err: any) {
       setChatMessages(prev => [
         ...prev,
-        { sender: 'ai', text: '连接服务器失败。请确保您已在 Secrets 里面正确配制了 GEMINI_API_KEY，且已正常启动后端服务器。' }
+        { sender: 'ai', text: '连接AI服务失败。请确认后端已启动并配置了有效的 GEMINI_API_KEY。' }
       ]);
     } finally {
       setIsChatLoading(false);
@@ -73,18 +72,17 @@ export default function AIAssistant({ employees, darkMode }: AIAssistantProps) {
     setTurnoverReport('争湃AI大数据引擎正在抽取该员工的全部生命周期履历大卡（含考勤卡、季度考核绩效、核薪比例、岗位停留时间等），并对比同行业流失分布曲线中，请稍候...');
 
     try {
-      const response = await fetch('/api/gemini/chat', {
+      const response = await fetch('/api/ai/predict-turnover', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          action: 'turnover_predict',
-          employeeContext: emp
+          employeeId: emp.id
         })
       });
 
       const data = await response.json();
-      if (data.success) {
-        setTurnoverReport(data.answer);
+      if (data.result) {
+        setTurnoverReport(data.result);
       } else {
         setTurnoverReport(`AI 分析失败: ${data.message}`);
       }

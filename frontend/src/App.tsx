@@ -325,7 +325,7 @@ export default function App() {
               socialSecDeduction: Math.round(Number(s.baseSalary) * 0.08),
               taxDeduction: Math.round(Number(s.baseSalary) * 0.02),
               netPay: Number(s.totalSalary),
-              status: s.status === 1 ? 'paid' : 'calculated',
+              status: s.status === 'PAID' || s.status === 'CONFIRMED' ? 'paid' : 'calculated',
             }))
           );
         }
@@ -451,53 +451,37 @@ export default function App() {
   };
 
   // Handler: Request regular
-  const handleAddRegularization = (reg: Partial<RegularizationRequest>) => {
-    const newReg: RegularizationRequest = {
-      id: `reg-${Date.now()}`,
-      employeeId: reg.employeeId || 'emp-7',
-      employeeName: reg.employeeName || '周杰伦',
-      departmentName: reg.departmentName || '研发中心',
-      positionTitle: reg.positionTitle || '高级前端工程师',
-      onboardingDate: reg.onboardingDate || '2026-05-01',
-      status: 'pending',
-      selfEvaluation: reg.selfEvaluation || '试用期工作优秀，申请转正。',
-      date: '2026-07-07'
-    };
-    setRegularization(prev => [newReg, ...prev]);
+  const handleAddRegularization = async (reg: Partial<RegularizationRequest>) => {
+    try {
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+      await fetch(`/api/employees/${reg.employeeId}/regularize`, {
+        method: 'POST', headers,
+        body: JSON.stringify({ remark: reg.selfEvaluation || '试用期转正' })
+      });
+      await reloadEmployees();
+    } catch (e) { console.error(e); }
   };
 
-  // Handler: Request Promotion
-  const handleInitiatePromotion = (req: Partial<PromotionRequest>) => {
-    const newPrm: PromotionRequest = {
-      id: `prm-${Date.now()}`,
-      employeeId: req.employeeId || '',
-      employeeName: req.employeeName || '',
-      currentTitle: req.currentTitle || '',
-      targetTitle: req.targetTitle || '',
-      currentGrade: req.currentGrade || '',
-      targetGrade: req.targetGrade || '',
-      status: 'pending',
-      reason: req.reason || '工作表现突出，推荐调薪晋升。',
-      date: '2026-07-07'
-    };
-    setPromotion(prev => [newPrm, ...prev]);
+  const handleInitiatePromotion = async (req: Partial<PromotionRequest>) => {
+    try {
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+      await fetch(`/api/employees/${req.employeeId}/transfer`, {
+        method: 'POST', headers,
+        body: JSON.stringify({ remark: req.reason || '调岗晋升' })
+      });
+      await reloadEmployees();
+    } catch (e) { console.error(e); }
   };
 
-  // Handler: Request Resignation
-  const handleInitiateResignation = (req: Partial<ResignationRequest>) => {
-    const newRsg: ResignationRequest = {
-      id: `rsg-${Date.now()}`,
-      employeeId: req.employeeId || '',
-      employeeName: req.employeeName || '',
-      departmentName: req.departmentName || '',
-      positionTitle: req.positionTitle || '',
-      status: 'pending',
-      reason: req.reason || '因个人原因提出辞职。',
-      handoverStatus: 'pending',
-      lastDate: req.lastDate || '2026-08-07',
-      date: '2026-07-07'
-    };
-    setResignation(prev => [newRsg, ...prev]);
+  const handleInitiateResignation = async (req: Partial<ResignationRequest>) => {
+    try {
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+      await fetch(`/api/employees/${req.employeeId}/resign`, {
+        method: 'POST', headers,
+        body: JSON.stringify({ lastWorkingDate: req.lastDate || new Date().toISOString(), reason: req.reason || '个人原因' })
+      });
+      await reloadEmployees();
+    } catch (e) { console.error(e); }
   };
 
   // Handler: Add OnboardingTask
@@ -696,59 +680,89 @@ export default function App() {
     setResumes(prev => prev.map(r => r.id === id ? { ...r, ...fields } : r));
   };
 
-  const handleAddInterview = (int: Partial<InterviewRecord>) => {
-    const newInt: InterviewRecord = {
-      id: `int-${Date.now()}`,
-      candidateId: int.candidateId || 'res-1',
-      candidateName: int.candidateName || '',
-      positionTitle: int.positionTitle || '',
-      interviewerName: int.interviewerName || '面试官',
-      date: int.date || '2026-07-08',
-      timeSlot: int.timeSlot || '14:00 - 15:30',
-      status: 'scheduled'
-    };
-    setInterviews(prev => [newInt, ...prev]);
+  const handleAddInterview = async (int: Partial<InterviewRecord>) => {
+    try {
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+      await fetch('/api/interviews', {
+        method: 'POST', headers,
+        body: JSON.stringify({
+          candidateId: int.candidateId || '',
+          scheduledAt: (int.date || new Date().toISOString().split('T')[0]) + 'T' + ((int.timeSlot || '10:00').split('-')[0]?.trim() || '10:00') + ':00',
+          interviewers: JSON.stringify([int.interviewerName || '面试官']),
+          round: 1,
+        })
+      });
+      await reloadInterviews();
+    } catch (e) { console.error(e); }
   };
 
-  const handleUpdateInterview = (id: string, fields: Partial<InterviewRecord>) => {
-    setInterviews(prev => prev.map(i => i.id === id ? { ...i, ...fields } : i));
+  const handleUpdateInterview = async (id: string, fields: Partial<InterviewRecord>) => {
+    try {
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+      const body: any = {};
+      if (fields.feedback) body.feedback = fields.feedback;
+      if (fields.status === 'completed') body.result = 'PASS'; else if (fields.status === 'canceled') body.result = 'FAIL';
+      await fetch('/api/interviews/' + id, { method: 'PUT', headers, body: JSON.stringify(body) });
+      await reloadInterviews();
+    } catch (e) { console.error(e); }
   };
 
-  const handleAddOffer = (off: Partial<OfferRecord>) => {
-    const newOff: OfferRecord = {
-      id: `off-${Date.now()}`,
-      candidateId: off.candidateId || '',
-      candidateName: off.candidateName || '',
-      positionTitle: off.positionTitle || '',
-      departmentName: off.departmentName || '研发中心',
-      salary: off.salary || 10000,
-      status: 'draft',
-      date: '2026-07-07'
-    };
-    setOffers(prev => [newOff, ...prev]);
+  const handleAddOffer = async (off: Partial<OfferRecord>) => {
+    try {
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+      const res = await fetch('/api/offers', {
+        method: 'POST', headers,
+        body: JSON.stringify({
+          candidateId: off.candidateId || '',
+          position: off.positionTitle || '',
+          salary: off.salary || 10000,
+          startDate: new Date().toISOString().split('T')[0],
+          jobId: null,
+        })
+      });
+      if (res.ok) await reloadOffers();
+    } catch (e) { console.error(e); }
   };
 
-  const handleUpdateOffer = (id: string, fields: Partial<OfferRecord>) => {
-    setOffers(prev => prev.map(o => o.id === id ? { ...o, ...fields } : o));
+  const handleUpdateOffer = async (id: string, fields: Partial<OfferRecord>) => {
+    try {
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+      if (fields.status === 'pending_approval') {
+        await fetch('/api/offers/' + id + '/submit', { method: 'PUT', headers });
+      } else if (fields.status === 'sent') {
+        await fetch('/api/offers/' + id + '/send', { method: 'PUT', headers });
+      } else if (fields.status === 'accepted') {
+        await fetch('/api/offers/' + id + '/accept', { method: 'PUT', headers });
+      } else if (fields.status === 'declined') {
+        await fetch('/api/offers/' + id + '/decline', { method: 'PUT', headers });
+      }
+      await reloadOffers();
+    } catch (e) { console.error(e); }
   };
 
   // Contracts
-  const handleAddContract = (cnt: Partial<ContractRecord>) => {
-    const newCnt: ContractRecord = {
-      id: `con-${Date.now()}`,
-      employeeId: cnt.employeeId || 'emp-1',
-      employeeName: cnt.employeeName || '章建国',
-      code: cnt.code || `劳动合同-${Date.now()}`,
-      type: cnt.type || 'labor',
-      startDate: cnt.startDate || '2026-07-07',
-      endDate: cnt.endDate || '2029-07-06',
-      status: 'active'
-    };
-    setContracts(prev => [newCnt, ...prev]);
+  const handleAddContract = async (cnt: Partial<ContractRecord>) => {
+    try {
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+      await fetch('/api/contracts', {
+        method: 'POST', headers,
+        body: JSON.stringify({
+          employeeId: cnt.employeeId || '',
+          contractType: cnt.type === 'labor' ? 'FIXED_TERM' : 'CONSULTANCY',
+          startDate: cnt.startDate || new Date().toISOString().split('T')[0],
+          endDate: cnt.endDate || new Date(Date.now() + 3*365*24*3600*1000).toISOString().split('T')[0],
+        })
+      });
+      await reloadContracts();
+    } catch (e) { console.error(e); }
   };
 
-  const handleUpdateContract = (id: string, fields: Partial<ContractRecord>) => {
-    setContracts(prev => prev.map(c => c.id === id ? { ...c, ...fields } : c));
+  const handleUpdateContract = async (id: string, fields: Partial<ContractRecord>) => {
+    try {
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+      await fetch(`/api/contracts/${id}`, { method: 'PUT', headers, body: JSON.stringify(fields) });
+      await reloadContracts();
+    } catch (e) { console.error(e); }
   };
 
   // Attendance Reload & Handlers
@@ -800,6 +814,67 @@ export default function App() {
     }
   };
 
+  const reloadOffers = async () => {
+    try {
+      const headers = { Authorization: `Bearer ${token}` };
+      const res = await fetch('/api/offers', { headers });
+      const data = await res.json();
+      if (res.ok && data.code === 200) {
+        setOffers(data.data.map((o: any) => ({
+          id: o.id,
+          candidateId: o.candidateId,
+          candidateName: o.candidate?.name || '',
+          positionTitle: o.position,
+          departmentName: o.job?.position || '',
+          salary: Number(o.salary),
+          status: o.status.toLowerCase(),
+          date: o.createTime?.split('T')[0] || '',
+        })));
+      }
+    } catch (e) { console.error(e); }
+  };
+
+  const reloadInterviews = async () => {
+    try {
+      const headers = { Authorization: `Bearer ${token}` };
+      const res = await fetch('/api/interviews', { headers });
+      const data = await res.json();
+      if (res.ok && data.code === 200) {
+        setInterviews(data.data.map((i: any) => ({
+          id: i.id,
+          candidateId: i.candidateId,
+          candidateName: i.candidate?.name || '',
+          positionTitle: i.candidate?.job?.position || '',
+          interviewerName: JSON.parse(i.interviewers || '[]').join(', ') || '面试官',
+          date: i.scheduledAt?.split('T')[0] || '',
+          timeSlot: i.scheduledAt ? i.scheduledAt.split('T')[1]?.substring(0, 5) + ' - ' + new Date(new Date(i.scheduledAt).getTime() + 5400000).toISOString().split('T')[1].substring(0, 5) : '14:00-15:30',
+          status: i.result === 'PASS' ? 'completed' : i.result === 'FAIL' ? 'completed' : i.result === 'PENDING' ? 'scheduled' : 'scheduled',
+          feedback: i.feedback || '',
+        })));
+      }
+    } catch (e) { console.error(e); }
+  };
+
+  const reloadContracts = async () => {
+    try {
+      const headers = { Authorization: `Bearer ${token}` };
+      const res = await fetch('/api/contracts', { headers });
+      const data = await res.json();
+      if (res.ok && data.code === 200) {
+        setContracts(data.data.map((c: any) => ({
+          id: c.id,
+          employeeId: c.employeeId,
+          employeeName: c.employee?.name || '',
+          code: c.contractType || '劳动合同',
+          type: c.contractType === 'FIXED_TERM' ? 'labor' : 'consultancy',
+          startDate: c.startDate?.split('T')[0] || '',
+          endDate: c.endDate?.split('T')[0] || '',
+          status: c.status === 'ACTIVE' ? 'active' : 'expired',
+        })));
+      }
+    } catch (e) { console.error(e); }
+  };
+
   const reloadPayslips = async () => {
     try {
       const headers = { Authorization: `Bearer ${token}` };
@@ -818,7 +893,7 @@ export default function App() {
             socialSecDeduction: Math.round(Number(s.baseSalary) * 0.08),
             taxDeduction: Math.round(Number(s.baseSalary) * 0.02),
             netPay: Number(s.totalSalary),
-            status: s.status === 1 ? 'paid' : 'calculated',
+            status: s.status === 'PAID' || s.status === 'CONFIRMED' ? 'paid' : 'calculated',
           }))
         );
       }

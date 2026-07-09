@@ -1,6 +1,7 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateEmployeeDto, UpdateEmployeeDto, QueryEmployeeDto } from './dto/employee.dto';
+import { TransferEmployeeDto, RegularizeEmployeeDto, ResignEmployeeDto } from './dto/lifecycle.dto';
 import { Employee } from '@prisma/client';
 
 @Injectable()
@@ -162,5 +163,154 @@ export class EmployeesService {
     }
 
     return updated;
+  }
+
+  // ==================== LIFECYCLE ====================
+
+  /** GET /api/employees/:id/history - 员工状态变更历史 */
+  async findHistory(id: string, tenantId: string) {
+    // Verify employee belongs to tenant
+    await this.findOne(id, tenantId);
+    return this.prisma.employeeStatusHistory.findMany({
+      where: { employeeId: id },
+      orderBy: { changeDate: 'desc' },
+      take: 50,
+    });
+  }
+
+  /** POST /api/employees/:id/transfer - 调岗/晋升 */
+  async transfer(
+    id: string,
+    tenantId: string,
+    dto: TransferEmployeeDto,
+    operatorId?: string,
+  ) {
+    const emp = await this.findOne(id, tenantId);
+    if (emp.status === 'TERMINATED') {
+      throw new BadRequestException('Cannot transfer a terminated employee');
+    }
+
+    const beforeDeptId = emp.departmentId;
+    const beforePosition = emp.positionId;
+    const beforeLevel = emp.levelId ?? null;
+
+    const afterDeptId = dto.departmentId ?? emp.departmentId;
+    const afterPosition = dto.positionId ?? emp.positionId;
+    const afterLevel = dto.levelId ?? emp.levelId ?? null;
+
+    // Determine action type
+    const deptChanged = afterDeptId !== beforeDeptId;
+    const levelChanged = afterLevel !== beforeLevel;
+    const actionType = levelChanged ? 'PROMOTION' : 'TRANSFER';
+
+    const updated = await this.prisma.employee.update({
+      where: { id: emp.id },
+      data: {
+        departmentId: afterDeptId,
+        positionId: afterPosition,
+        levelId: afterLevel,
+      },
+    });
+
+    await this.prisma.employeeStatusHistory.create({
+      data: {
+        employeeId: emp.id,
+        actionType,
+        beforeDeptId,
+        afterDeptId,
+        beforePosition,
+        afterPosition,
+        beforeLevel: beforeLevel ?? undefined,
+        afterLevel: afterLevel ?? undefined,
+        operatorId: operatorId ?? null,
+        remark: dto.remark ?? (actionType === 'PROMOTION' ? '晋升' : '调岗'),
+      },
+    });
+
+    return updated;
+  }
+
+  /** POST /api/employees/:id/regularize - 转正 */
+  async regularize(
+    id: string,
+    tenantId: string,
+    dto: RegularizeEmployeeDto,
+    operatorId?: string,
+  ) {
+    const emp = await this.findOne(id, tenantId);
+    if (emp.status !== 'PROBATION') {
+      throw new BadRequestException(
+        `Employee is not in probation (current: ${emp.status})`,
+      );
+    }
+
+    const updated = await this.prisma.employee.update({
+      where: { id: emp.id },
+      data: { status: 'ACTIVE' },
+    });
+
+    await this.prisma.employeeStatusHistory.create({
+      data: {
+        employeeId: emp.id,
+        actionType: 'REGULARIZE',
+        beforeDeptId: emp.departmentId,
+        afterDeptId: emp.departmentId,
+        beforePosition: emp.positionId,
+        afterPosition: emp.positionId,
+        beforeLevel: emp.levelId ?? undefined,
+        afterLevel: emp.levelId ?? undefined,
+        operatorId: operatorId ?? null,
+        remark: dto.evaluation
+          ? `转正评估: ${dto.evaluation}${dto.remark ? ` | ${dto.remark}` : ''}`
+          : dto.remark ?? '试用期转正',
+      },
+    });
+
+    return updated;
+  }
+
+  /** POST /api/employees/:id/resign - 离职 */
+  async resign(
+    id: string,
+    tenantId: string,
+    dto: ResignEmployeeDto,
+    operatorId?: string,
+  ) {
+    const emp = await this.findOne(id, tenantId);
+    if (emp.status === 'TERMINATED') {
+      throw new BadRequestException('Employee already terminated');
+    }
+
+    const updated = await this.prisma.employee.update({
+      where: { id: emp.id },
+      data: { status: 'TERMINATED' },
+    });
+
+    const handoverNote = dto.handoverTo ? `交接人: ${dto.handoverTo}。` : '';
+    await this.prisma.employeeStatusHistory.create({
+      data: {
+        employeeId: emp.id,
+        actionType: 'LEAVE',
+        beforeDeptId: emp.departmentId,
+        afterDeptId: emp.departmentId,
+        beforePosition: emp.positionId,
+        afterPosition: emp.positionId,
+        beforeLevel: emp.levelId ?? undefined,
+        afterLevel: emp.levelId ?? undefined,
+        operatorId: operatorId ?? null,
+        remark: `离职(最后工作日: ${dto.lastWorkingDate.split('T')[0]})。${handoverNote}原因: ${dto.reason}${dto.remark ? ` | ${dto.remark}` : ''}`,
+      },
+    });
+
+    return updated;
+  }
+
+  /** DELETE /api/employees/:id - 软删除 */
+  async remove(id: string, tenantId: string) {
+    const emp = await this.findOne(id, tenantId);
+    return this.prisma.employee.update({
+      where: { id: emp.id },
+      data: { deleted: 1 },
+    });
   }
 }

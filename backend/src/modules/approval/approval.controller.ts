@@ -1,12 +1,5 @@
 import {
-  Controller,
-  Get,
-  Post,
-  Put,
-  Body,
-  Param,
-  Query,
-  UseGuards,
+  Controller, Get, Post, Put, Body, Param, Query, UseGuards,
 } from '@nestjs/common';
 import { ApprovalService } from './approval.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -20,75 +13,58 @@ import { JwtPayload } from '../auth/interfaces/jwt-payload.interface';
 export class ApprovalController {
   constructor(private readonly approvalService: ApprovalService) {}
 
-  // ─── Approval Process Endpoints ───────────────────────────────────────────
+  // ─── Process Definition ──────────────────────────────────
 
-  /** GET /approvals/processes — list all active approval process definitions */
   @Get('processes')
   @RequirePermissions('permission:read')
-  findProcesses() {
-    return this.approvalService.findProcesses();
-  }
+  findProcesses() { return this.approvalService.findProcesses(); }
 
-  /** POST /approvals/processes — create a new approval process definition */
   @Post('processes')
   @RequirePermissions('permission:write')
-  createProcess(
-    @Body() dto: { businessType: string; name: string; nodeConfig: any },
-  ) {
+  createProcess(@Body() dto: { businessType: string; name: string; nodeConfig: any }) {
     return this.approvalService.createProcess(dto);
   }
 
-  /** PUT /approvals/processes/:id — update an existing approval process */
   @Put('processes/:id')
   @RequirePermissions('permission:write')
-  updateProcess(
-    @Param('id') id: string,
-    @Body() dto: { name?: string; nodeConfig?: any; status?: number },
-  ) {
+  updateProcess(@Param('id') id: string, @Body() dto: any) {
     return this.approvalService.updateProcess(id, dto);
   }
 
-  // ─── Approval Instance Endpoints ──────────────────────────────────────────
+  // ─── Initiation ──────────────────────────────────────────
 
-  /** POST /approvals/initiate — start a new approval flow for a business record */
   @Post('initiate')
   @RequirePermissions('employee:write')
-  initiateApproval(
-    @Body()
-    dto: {
-      processId: string;
-      businessType: string;
-      businessId: string;
-      initiatorId: string;
-    },
-  ) {
+  initiateApproval(@Body() dto: { processId: string; businessType: string; businessId: string; initiatorId: string }) {
     return this.approvalService.initiateApproval(dto);
   }
 
-  /**
-   * GET /approvals/instances?businessType=&businessId=
-   * — fetch instances for a specific business record
-   */
+  /** 自动匹配审批模板，未匹配则直接通过 */
+  @Post('auto-initiate')
+  @RequirePermissions('employee:write')
+  autoInitiateApproval(@Body() dto: { businessType: string; businessId: string }, @CurrentUser() user: JwtPayload) {
+    return this.approvalService.autoInitiateApproval({
+      ...dto,
+      initiatorId: user.sub,
+    });
+  }
+
+  // ─── Query ────────────────���──────────────────────────────
+
   @Get('instances')
   @RequirePermissions('employee:read')
-  getInstancesByBusiness(
-    @Query('businessType') businessType: string,
-    @Query('businessId') businessId: string,
-  ) {
+  getInstancesByBusiness(@Query('businessType') businessType: string, @Query('businessId') businessId: string) {
     return this.approvalService.getInstancesByBusiness(businessType, businessId);
   }
 
-  /** GET /approvals/pending — list PENDING approvals for the current user */
   @Get('pending')
   @RequirePermissions('employee:read')
   getMyPendingApprovals(@CurrentUser() user: JwtPayload) {
     return this.approvalService.getMyPendingApprovals(user.sub);
   }
 
-  /**
-   * PUT /approvals/instances/:id/process
-   * — approve or reject a specific approval instance node
-   */
+  // ─── Processing ──────────────────────────────────────────
+
   @Put('instances/:id/process')
   @RequirePermissions('employee:write')
   processApproval(
@@ -97,11 +73,6 @@ export class ApprovalController {
     @Body('comment') comment: string | undefined,
     @CurrentUser() user: JwtPayload,
   ) {
-    return this.approvalService.processApproval(
-      instanceId,
-      user.sub,
-      action,
-      comment,
-    );
+    return this.approvalService.processApproval(instanceId, user.sub, action, comment);
   }
 }

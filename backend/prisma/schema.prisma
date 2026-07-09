@@ -28,6 +28,7 @@ model Tenant {
   users       SysUser[]
   departments OrgDepartment[]
   employees   Employee[]
+  salaryConfigs SalaryConfig[]
   riskItems   RiskItem[]
 
   @@map("tenant")
@@ -221,10 +222,16 @@ model Employee {
   managerOf     OrgDepartment[] @relation("DeptManager")
   contracts     EmployeeContract[]
   attendance    AttendanceRecord[]
-  leaveRequests LeaveRequest[]
+  leaveRequests    LeaveRequest[]
+  overtimeRecords  OvertimeRecord[]
+  businessTrips    BusinessTrip[]
+  attendanceAbnormals AttendanceAbnormal[]
+  attendanceAssignments AttendanceAssignment[]
   salaries      SalaryRecord[]
   performance   PerformanceRecord[]
   statusHistory EmployeeStatusHistory[]
+  welfareRecords WelfareRecord[]
+  insuranceRecords SocialInsuranceRecord[]
 
   @@unique([tenantId, employeeNo])
   @@index([tenantId])
@@ -293,6 +300,7 @@ model RecruitmentJob {
 
   department   OrgDepartment @relation(fields: [departmentId], references: [id])
   candidates Candidate[]
+  offers     Offer[]
 
   @@map("recruitment_job")
 }
@@ -312,6 +320,7 @@ model Candidate {
 
   job       RecruitmentJob? @relation(fields: [jobId], references: [id])
   interviews Interview[]
+  offers      Offer[]
 
   @@map("candidate")
 }
@@ -331,6 +340,35 @@ model Interview {
   candidate Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
 
   @@map("interview")
+}
+
+
+// ============================================================
+// 6.1 OFFER MANAGEMENT
+// ============================================================
+
+model Offer {
+  id           String   @id @default(uuid())
+  candidateId  String   @map("candidate_id")
+  jobId        String?  @map("job_id")
+  position     String   // 录用职位
+  salary       Decimal  @db.Decimal(12, 2) // 月薪
+  startDate    DateTime @map("start_date") // 预计入职日期
+  status       String   @default("DRAFT") // 'DRAFT', 'PENDING_APPROVAL', 'SENT', 'ACCEPTED', 'DECLINED'
+  expiresAt    DateTime? @map("expires_at") // Offer有效期
+  signedAt     DateTime? @map("signed_at") // 签署时间
+  remark       String?  @db.Text // 备注
+  createdBy    String?  @map("created_by")
+  createTime   DateTime @default(now()) @map("create_time")
+  updateTime   DateTime @updatedAt @map("update_time")
+  deleted      Int      @default(0)
+
+  candidate    Candidate        @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  job          RecruitmentJob?  @relation(fields: [jobId], references: [id])
+
+  @@index([candidateId])
+  @@index([status])
+  @@map("offer")
 }
 
 // ============================================================
@@ -375,6 +413,100 @@ model LeaveRequest {
   @@map("leave_request")
 }
 
+
+model AttendanceShift {
+  id              String   @id @default(uuid())
+  name            String   // 班次名称 (如 "早班")
+  startTime       String   @map("start_time") // "09:00"
+  endTime         String   @map("end_time")   // "18:00"
+  lateAfter       Int      @default(15) @map("late_after")       // 超过N分钟算迟到
+  earlyLeaveBefore Int     @default(0)  @map("early_leave_before") // 早退N分钟内
+  restMinutes     Int      @default(60) @map("rest_minutes")     // 休息时长(分钟)
+  status          Int      @default(1) // 1:启用 0:禁用
+  createTime      DateTime @default(now()) @map("create_time")
+  updateTime      DateTime @updatedAt @map("update_time")
+
+  assignments AttendanceAssignment[]
+
+  @@map("attendance_shift")
+}
+
+model AttendanceAssignment {
+  id          String   @id @default(uuid())
+  employeeId  String   @map("employee_id")
+  shiftId     String   @map("shift_id")
+  startDate   DateTime @map("start_date")
+  endDate     DateTime? @map("end_date")
+  createTime  DateTime @default(now()) @map("create_time")
+
+  employee Employee          @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  shift    AttendanceShift   @relation(fields: [shiftId], references: [id])
+
+  @@unique([employeeId, startDate])
+  @@index([employeeId])
+  @@map("attendance_assignment")
+}
+
+model OvertimeRecord {
+  id          String   @id @default(uuid())
+  employeeId  String   @map("employee_id")
+  startDate   DateTime @map("start_date")
+  endDate     DateTime @map("end_date")
+  hours       Decimal  @db.Decimal(5, 2) // 加班时长(小时)
+  reason      String?  @db.Text
+  status      String   @default("PENDING") // 'PENDING', 'APPROVED', 'REJECTED'
+  approvedBy  String?  @map("approved_by")
+  approvedAt  DateTime? @map("approved_at")
+  createTime  DateTime @default(now()) @map("create_time")
+  updateTime  DateTime @updatedAt @map("update_time")
+  deleted     Int      @default(0)
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId])
+  @@map("overtime_record")
+}
+
+model BusinessTrip {
+  id          String   @id @default(uuid())
+  employeeId  String   @map("employee_id")
+  startDate   DateTime @map("start_date")
+  endDate     DateTime @map("end_date")
+  destination String   // 出差目的地
+  purpose     String?  @db.Text // 出差事由
+  status      String   @default("PENDING") // 'PENDING', 'APPROVED', 'REJECTED'
+  approvedBy  String?  @map("approved_by")
+  approvedAt  DateTime? @map("approved_at")
+  createTime  DateTime @default(now()) @map("create_time")
+  updateTime  DateTime @updatedAt @map("update_time")
+  deleted     Int      @default(0)
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId])
+  @@map("business_trip")
+}
+
+model AttendanceAbnormal {
+  id              String   @id @default(uuid())
+  employeeId      String   @map("employee_id")
+  date            DateTime @db.Date
+  type            String   // 'LATE', 'EARLY_LEAVE', 'ABSENT', 'MISSING_PUNCH'
+  originalStatus  String?  @map("original_status")
+  reason          String?  @db.Text // 员工说明
+  approvalStatus  String   @default("PENDING") @map("approval_status") // 'PENDING', 'APPROVED', 'REJECTED'
+  handledBy       String?  @map("handled_by")
+  handledAt       DateTime? @map("handled_at")
+  remark          String?  @db.Text
+  createTime      DateTime @default(now()) @map("create_time")
+  updateTime      DateTime @updatedAt @map("update_time")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, date])
+  @@map("attendance_abnormal")
+}
+
 // ============================================================
 // 8. SALARY MANAGEMENT
 // ============================================================
@@ -414,6 +546,81 @@ model SalaryAdjustmentLog {
 
   @@index([employeeId])
   @@map("salary_adjustment_log")
+}
+
+
+model SalaryConfig {
+  id              String   @id @default(uuid())
+  tenantId        String   @map("tenant_id")
+  name            String   // 配置名称 (如 "2026年薪资方案")
+  socialSecRate   Decimal  @default(0.08) @map("social_sec_rate") @db.Decimal(5, 4)  // 社保个人比例
+  housingFundRate Decimal  @default(0.07) @map("housing_fund_rate") @db.Decimal(5, 4) // 公积金个人比例
+  taxThreshold    Decimal  @default(5000) @map("tax_threshold") @db.Decimal(12, 2)   // 个税起征点
+  overtimeRate    Decimal  @default(1.5) @map("overtime_rate") @db.Decimal(5, 2)     // 加班倍率
+  status          Int      @default(1) // 1:启用 0:禁用
+  createTime      DateTime @default(now()) @map("create_time")
+  updateTime      DateTime @updatedAt @map("update_time")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, name])
+  @@map("salary_config")
+}
+
+
+// ============================================================
+// SOCIAL INSURANCE & HOUSING FUND RECORDS
+// ============================================================
+
+model SocialInsuranceRecord {
+  id                     String   @id @default(uuid())
+  employeeId             String   @map("employee_id")
+  month                  String   // YYYY-MM
+  pensionBase            Decimal  @map("pension_base") @db.Decimal(12, 2)  // 养老基数
+  pensionPersonal        Decimal  @map("pension_personal") @db.Decimal(12, 2)
+  medicalPersonal        Decimal  @map("medical_personal") @db.Decimal(12, 2)
+  unemploymentPersonal   Decimal  @map("unemployment_personal") @db.Decimal(12, 2)
+  pensionCompany         Decimal  @map("pension_company") @db.Decimal(12, 2)
+  medicalCompany         Decimal  @map("medical_company") @db.Decimal(12, 2)
+  unemploymentCompany    Decimal  @map("unemployment_company") @db.Decimal(12, 2)
+  injuryCompany          Decimal  @map("injury_company") @db.Decimal(12, 2)
+  maternityCompany       Decimal  @map("maternity_company") @db.Decimal(12, 2)
+  housingFundBase        Decimal  @map("housing_fund_base") @db.Decimal(12, 2)
+  housingFundPersonal    Decimal  @map("housing_fund_personal") @db.Decimal(12, 2)
+  housingFundCompany     Decimal  @map("housing_fund_company") @db.Decimal(12, 2)
+  status                 String   @default("DRAFT") // DRAFT, CONFIRMED
+  remark                 String?  @db.Text
+  createTime             DateTime @default(now()) @map("create_time")
+  updateTime             DateTime @updatedAt @map("update_time")
+  deleted                Int      @default(0)
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, month])
+  @@index([employeeId])
+  @@map("social_insurance_record")
+}
+
+// ============================================================
+// WELFARE RECORDS
+// ============================================================
+
+model WelfareRecord {
+  id          String   @id @default(uuid())
+  employeeId  String   @map("employee_id")
+  type        String   // BIRTHDAY, FESTIVAL, SUBSIDY, BONUS, OTHER
+  name        String   // 福利名称
+  amount      Decimal  @db.Decimal(12, 2)
+  date        DateTime
+  description String?  @db.Text
+  createTime  DateTime @default(now()) @map("create_time")
+  updateTime  DateTime @updatedAt @map("update_time")
+  deleted     Int      @default(0)
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId])
+  @@map("welfare_record")
 }
 
 // ============================================================

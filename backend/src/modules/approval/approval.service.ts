@@ -158,4 +158,111 @@ export class ApprovalService {
 
     return updatedInstance;
   }
+
+  /**
+   * 审批完成后的业务联动处理
+   * 当某业务记录的审批通过/驳回后，自动更新业务记录的对应状态
+   */
+  async handleBusinessApprovalResult(
+    instanceId: string,
+    approved: boolean,
+    processedBy: string,
+  ) {
+    const instance = await this.prisma.approvalInstance.findUnique({
+      where: { id: instanceId },
+    });
+    if (!instance) throw new NotFoundException(`Instance ${instanceId} not found`);
+
+    const { businessType, businessId } = instance;
+
+    switch (businessType) {
+      case 'LEAVE':
+        await this.prisma.leaveRequest.update({
+          where: { id: businessId },
+          data: { status: approved ? 'APPROVED' : 'REJECTED', approvalId: instanceId },
+        });
+        break;
+
+      case 'OVERTIME':
+        await this.prisma.overtimeRecord.update({
+          where: { id: businessId },
+          data: { status: approved ? 'APPROVED' : 'REJECTED', approvedBy: processedBy, approvedAt: new Date() },
+        });
+        break;
+
+      case 'BUSINESS_TRIP':
+        await this.prisma.businessTrip.update({
+          where: { id: businessId },
+          data: { status: approved ? 'APPROVED' : 'REJECTED', approvedBy: processedBy, approvedAt: new Date() },
+        });
+        break;
+
+      case 'ATTENDANCE_ABNORMAL':
+        await this.prisma.attendanceAbnormal.update({
+          where: { id: businessId },
+          data: { approvalStatus: approved ? 'APPROVED' : 'REJECTED', handledBy: processedBy, handledAt: new Date() },
+        });
+        break;
+
+      case 'OFFER':
+        if (approved) {
+          await this.prisma.offer.update({
+            where: { id: businessId },
+            data: { status: 'SENT' },
+          });
+        }
+        break;
+
+      case 'REGULARIZE':
+        if (approved) {
+          const record = await this.prisma.employeeStatusHistory.findFirst({
+            where: { id: businessId },
+          });
+          if (record) {
+            await this.prisma.employee.update({
+              where: { id: record.employeeId },
+              data: { status: 'ACTIVE' },
+            });
+          }
+        }
+        break;
+
+      // Add more business types as needed
+      default:
+        break;
+    }
+
+    return { businessType, businessId, approved };
+  }
+
+  /**
+   * 一键发起审批 - 自动查找匹配的审批流程模板并创建实例
+   */
+  async autoInitiateApproval(dto: {
+    businessType: string;
+    businessId: string;
+    initiatorId: string;
+  }) {
+    // Find the first active process matching this business type
+    const process = await this.prisma.approvalProcess.findFirst({
+      where: { businessType: dto.businessType, deleted: 0, status: 1 },
+    });
+    if (!process) {
+      // No matching process - auto-approve (直接通过)
+      return { autoApproved: true, instanceId: null, message: '无匹配审批流程，自动通过' };
+    }
+
+    const instance = await this.prisma.approvalInstance.create({
+      data: {
+        processId: process.id,
+        businessType: dto.businessType,
+        businessId: dto.businessId,
+        initiatorId: dto.initiatorId,
+        currentNodeIdx: 0,
+        status: 'PENDING',
+      },
+    });
+    return { autoApproved: false, instanceId: instance.id };
+  }
+
 }

@@ -18,6 +18,7 @@ import { ApprovalModule } from './modules/approval/approval.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { AiAssistantModule } from './modules/ai-assistant/ai-assistant.module';
 import { RiskModule } from './modules/risk/risk.module';
+import { BenefitsModule } from './modules/benefits/benefits.module';
 
 @Module({
   imports: [
@@ -46,6 +47,7 @@ import { RiskModule } from './modules/risk/risk.module';
     DashboardModule,
     AiAssistantModule,
     RiskModule,
+    BenefitsModule,
   ],
 })
 export class AppModule {}
