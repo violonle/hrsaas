@@ -40,24 +40,26 @@ interface AnalyticsProps {
   employees: Employee[];
   departments: Department[];
   darkMode: boolean;
+  dashboardData?: any;
 }
 
 export default function AnalyticsModule({
   employees,
   departments,
-  darkMode
+  darkMode,
+  dashboardData
 }: AnalyticsProps) {
   const [activeSubTab, setActiveSubTab] = useState<'staffing' | 'performance' | 'payroll'>('staffing');
 
-  const totalEmployees = employees.length;
-  const activeCount = employees.filter(e => e.status === 'active').length;
-  const probationCount = employees.filter(e => e.status === 'probation').length;
-  const inactiveCount = employees.filter(e => e.status === 'inactive').length;
+  // Use dashboard data from backend if available, fallback to frontend calculation
+  const totalEmployees = dashboardData?.headcount?.total ?? employees.length;
+  const activeCount = dashboardData?.headcount?.active ?? employees.filter(e => e.status === 'active').length;
+  const probationCount = dashboardData?.headcount?.probation ?? employees.filter(e => e.status === 'probation').length;
+  const inactiveCount = dashboardData?.headcount?.terminated ?? employees.filter(e => e.status === 'inactive').length;
 
-  // Monthly cost calculation
-  const totalMonthlyCost = employees
-    .filter(e => e.status !== 'inactive')
-    .reduce((acc, curr) => acc + curr.baseSalary + curr.bonusSalary, 0);
+  // Monthly cost calculation - use backend data if available
+  const totalMonthlyCost = dashboardData?.salary?.totalCost 
+    ?? employees.filter(e => e.status !== 'inactive').reduce((acc, curr) => acc + curr.baseSalary + curr.bonusSalary, 0);
 
   // Education distributions
   const mastersCount = employees.filter(e => (e.education || '').includes('硕士') || (e.education || '').includes('研究生')).length;

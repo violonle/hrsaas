@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
-import { Shield, ShieldCheck, History, Settings, CheckCircle2, User, RefreshCw, Database } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Shield, ShieldCheck, History, Settings, CheckCircle2, User, RefreshCw, Database, Plus, Trash2 } from 'lucide-react';
 
 interface SystemProps {
   darkMode: boolean;
+  token?: string;
 }
 
 interface AuditLog {
@@ -13,23 +14,32 @@ interface AuditLog {
   module: string;
 }
 
-export default function SystemModule({ darkMode }: SystemProps) {
-  const [subTab, setSubTab] = useState<'roles' | 'logs' | 'db'>('roles');
+export default function SystemModule({ darkMode, token }: SystemProps) {
+  const [subTab, setSubTab] = useState<'users' | 'roles' | 'logs' | 'db'>('users');
 
-  // Role permissions mock mapping
-  const [roles, setRoles] = useState([
-    { name: '集团HR总监 (Super HRD)', desc: '拥有系统所有14个模块的完整录入、重写、银企发放套算与终审删改权限。', active: true },
-    { name: '部门用人经理 (Line Manager)', desc: '仅可查看归属用人科室的员工大卡、提报本部门HC需求及审批本部门转正评语。', active: true },
-    { name: '普通员工 (Self Service Employee)', desc: '仅拥有登录员工自助服务Portal、打卡签到、查看个人工资单和电子合同的权限。', active: true }
-  ]);
+  // User management
+  const [users, setUsers] = useState<any[]>([]);
+  const [roles, setRoles] = useState<any[]>([]);
+  const [logs, setLogs] = useState<AuditLog[]>([]);
 
-  // Operational Audit Logs
-  const [logs, setLogs] = useState<AuditLog[]>([
-    { id: 'log-1', time: '2026-07-07 10:24:12', operator: '王舒雅 (HRBP)', action: '执行了新入职员工【张傲天】档案新建录入', module: '人事档案管理' },
-    { id: 'log-2', time: '2026-07-07 10:25:01', operator: '王舒雅 (HRBP)', action: '对资深研发工程师【刘卓越】执行了调岗晋升及核增底薪操作', module: '调岗晋升模块' },
-    { id: 'log-3', time: '2026-07-07 10:25:35', operator: '系统管理员 (SYSTEM)', action: '一键自动算得7月份全司工资薪酬草稿报表', module: '薪酬核算引擎' },
-    { id: 'log-4', time: '2026-07-07 10:26:10', operator: '徐建华 (CEO)', action: '银企直连一键发放7月份全员工资单', module: '薪酬发放审计' }
-  ]);
+  const fetchData = async () => {
+    if (!token) return;
+    const headers = { Authorization: `Bearer ${token}` };
+    try {
+      const [usersRes, rolesRes] = await Promise.all([
+        fetch('/api/users', { headers }).then(r => r.json()),
+        fetch('/api/permissions/roles', { headers }).then(r => r.json()),
+      ]);
+      if (usersRes.code === 200) setUsers(usersRes.data || []);
+      if (rolesRes.code === 200) setRoles(rolesRes.data || []);
+    } catch (e) {
+      console.error('Error fetching system data:', e);
+    }
+  };
+
+  useEffect(() => {
+    fetchData();
+  }, [token]);
 
   return (
     <div className="space-y-6">
@@ -44,6 +54,17 @@ export default function SystemModule({ darkMode }: SystemProps) {
 
         <div className={`p-1 rounded-lg flex gap-1 ${darkMode ? 'bg-zinc-900' : 'bg-slate-100'}`}>
           <button
+            onClick={() => setSubTab('users')}
+            className={`flex items-center gap-1.5 px-3.5 py-2 text-sm font-semibold rounded-md transition-all ${
+              subTab === 'users'
+                ? darkMode ? 'bg-zinc-800 text-orange-400 font-bold shadow' : 'bg-white text-[#002FA7] font-bold shadow'
+                : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <User className="w-4 h-4" />
+            <span>用户管理</span>
+          </button>
+          <button
             onClick={() => setSubTab('roles')}
             className={`flex items-center gap-1.5 px-3.5 py-2 text-sm font-semibold rounded-md transition-all ${
               subTab === 'roles'
@@ -52,7 +73,7 @@ export default function SystemModule({ darkMode }: SystemProps) {
             }`}
           >
             <Shield className="w-4 h-4" />
-            <span>RBAC角色特权</span>
+            <span>角色权限</span>
           </button>
           <button
             onClick={() => setSubTab('logs')}
@@ -63,52 +84,97 @@ export default function SystemModule({ darkMode }: SystemProps) {
             }`}
           >
             <History className="w-4 h-4" />
-            <span>日志安全审计</span>
-          </button>
-          <button
-            onClick={() => setSubTab('db')}
-            className={`flex items-center gap-1.5 px-3.5 py-2 text-sm font-semibold rounded-md transition-all ${
-              subTab === 'db'
-                ? darkMode ? 'bg-zinc-800 text-orange-400 font-bold shadow' : 'bg-white text-[#002FA7] font-bold shadow'
-                : 'text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <Database className="w-4 h-4" />
-            <span>后端数据库连接</span>
+            <span>日志审计</span>
           </button>
         </div>
       </div>
       <div className="my-3" />
 
       {/* RENDER ACTIVE TAB */}
+      {subTab === 'users' && (
+        <div className="space-y-4">
+          <div className={`p-5 rounded-xl shadow-xs ${darkMode ? 'bg-zinc-800' : 'bg-white'}`}>
+            <div className="flex justify-between items-center pb-3">
+              <span className={`text-sm font-bold ${darkMode ? 'text-white' : 'text-slate-800'}`}>
+                系统用户管理
+              </span>
+              <button
+                onClick={fetchData}
+                className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-blue-500 text-white rounded-lg hover:bg-blue-600"
+              >
+                <RefreshCw className="w-3 h-3" /> 刷新
+              </button>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className={`border-b ${darkMode ? 'border-zinc-700 text-zinc-400' : 'border-slate-200 text-slate-500'}`}>
+                    <th className="text-left py-2 px-3">用户名</th>
+                    <th className="text-left py-2 px-3">状态</th>
+                    <th className="text-left py-2 px-3">创建时间</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {users.length === 0 ? (
+                    <tr>
+                      <td colSpan={3} className="py-8 text-center opacity-50">暂无用户数据</td>
+                    </tr>
+                  ) : (
+                    users.map((u: any) => (
+                      <tr key={u.id} className={`border-b ${darkMode ? 'border-zinc-700/50' : 'border-slate-100'}`}>
+                        <td className="py-2.5 px-3 font-medium">{u.username}</td>
+                        <td className="py-2.5 px-3">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                            u.status === 1 ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'
+                          }`}>
+                            {u.status === 1 ? '正常' : '已禁用'}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 opacity-60">{u.createTime?.split('T')[0] || '-'}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
       {subTab === 'roles' && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {roles.map((r, i) => (
-              <div
-                key={i}
-                className={`p-5 rounded-xl shadow-xs flex flex-col justify-between h-[160px] ${
-                  darkMode ? 'bg-zinc-800' : 'bg-white'
-                }`}
-              >
-                <div>
-                  <div className="flex justify-between items-start">
-                    <span className="font-bold text-xs flex items-center gap-1">
-                      <ShieldCheck className="w-4 h-4 text-emerald-500" />
-                      <span>{r.name}</span>
-                    </span>
-                    <span className="text-[9px] bg-emerald-50 text-emerald-700 px-1 rounded">
-                      已激活
-                    </span>
-                  </div>
-                  <p className="text-[11px] opacity-70 mt-3 leading-relaxed">{r.desc}</p>
-                </div>
-                <div className="pt-2 flex justify-between items-center text-[10px] opacity-50">
-                  <span>允许自选关怀: 是</span>
-                  <span className="text-blue-500 cursor-pointer">配置具体细项 ➔</span>
-                </div>
+            {roles.length === 0 ? (
+              <div className={`col-span-3 p-8 text-center opacity-50 ${darkMode ? 'bg-zinc-800' : 'bg-white'} rounded-xl`}>
+                暂无角色数据
               </div>
-            ))}
+            ) : (
+              roles.map((r: any, i: number) => (
+                <div
+                  key={r.id || i}
+                  className={`p-5 rounded-xl shadow-xs flex flex-col justify-between h-[160px] ${
+                    darkMode ? 'bg-zinc-800' : 'bg-white'
+                  }`}
+                >
+                  <div>
+                    <div className="flex justify-between items-start">
+                      <span className="font-bold text-xs flex items-center gap-1">
+                        <ShieldCheck className="w-4 h-4 text-emerald-500" />
+                        <span>{r.roleName || r.name}</span>
+                      </span>
+                      <span className="text-[9px] bg-emerald-50 text-emerald-700 px-1 rounded">
+                        {r.status === 1 ? '已激活' : '已禁用'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] opacity-70 mt-3 leading-relaxed">{r.description || r.desc || '角色描述'}</p>
+                  </div>
+                  <div className="pt-2 flex justify-between items-center text-[10px] opacity-50">
+                    <span>角色编码: {r.roleCode || '-'}</span>
+                    <span className="text-blue-500 cursor-pointer">权限: {r.permissions?.length || 0}项</span>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
       )}

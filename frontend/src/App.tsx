@@ -142,6 +142,26 @@ export default function App() {
     return true;
   };
 
+  // Unified API call with error handling
+  const apiCall = async (url: string, options: RequestInit = {}): Promise<any> => {
+    const response = await fetch(url, {
+      ...options,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        ...(options.headers as Record<string, string> || {}),
+      },
+    });
+    if (!checkAuthResponse(response)) {
+      throw new Error('认证失败，请重新登录');
+    }
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.message || `请求失败: ${response.status}`);
+    }
+    return data;
+  };
+
   // Unified global ConfirmDialog state
   const [confirmState, setConfirmState] = useState<{
     isOpen: boolean;
@@ -199,6 +219,9 @@ export default function App() {
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
   const [payslips, setPayslips] = useState<PaySlipRecord[]>(initialPaySlips);
   const [salaryLogs, setSalaryLogs] = useState<SalaryChangeLog[]>(initialSalaryLogs);
+  const [performanceRecords, setPerformanceRecords] = useState<any[]>([]);
+  const [pendingApprovals, setPendingApprovals] = useState<any[]>([]);
+  const [dashboardData, setDashboardData] = useState<any>(null);
   // Lazy-loaded collections (loaded from backend on mount)
   const [performancePlans, setPerformancePlans] = useState<PerformancePlan[]>(initialPerformancePlans);
   const [trainingCourses, setTrainingCourses] = useState<TrainingCourse[]>(initialTrainingCourses);
@@ -285,10 +308,79 @@ export default function App() {
               })) || [],
             }))
           );
+
+          // Extract onboarding, regularization, promotion, resignation from employee data
+          const onboardingList: OnboardingTask[] = [];
+          const regularizationList: RegularizationRequest[] = [];
+          const promotionList: PromotionRequest[] = [];
+          const resignationList: ResignationRequest[] = [];
+
+          for (const emp of empData.data.items) {
+            if (emp.statusHistory) {
+              for (const h of emp.statusHistory) {
+                if (h.actionType === 'ENTRY') {
+                  onboardingList.push({
+                    id: h.id,
+                    employeeName: emp.name,
+                    positionTitle: emp.position?.positionName || '',
+                    departmentName: emp.department?.departmentName || '',
+                    status: 'approved',
+                    collectedDocs: [],
+                    tasks: [],
+                    date: h.changeDate ? h.changeDate.split('T')[0] : ''
+                  });
+                } else if (h.actionType === 'REGULARIZE') {
+                  regularizationList.push({
+                    id: h.id,
+                    employeeId: emp.id,
+                    employeeName: emp.name,
+                    departmentName: emp.department?.departmentName || '',
+                    positionTitle: emp.position?.positionName || '',
+                    onboardingDate: emp.entryDate ? emp.entryDate.split('T')[0] : '',
+                    selfEvaluation: h.remark || '',
+                    status: 'approved',
+                    date: h.changeDate ? h.changeDate.split('T')[0] : ''
+                  });
+                } else if (h.actionType === 'PROMOTION') {
+                  promotionList.push({
+                    id: h.id,
+                    employeeId: emp.id,
+                    employeeName: emp.name,
+                    currentTitle: '',
+                    targetTitle: emp.position?.positionName || '',
+                    currentGrade: '',
+                    targetGrade: emp.position?.level?.levelCode || '',
+                    status: 'approved',
+                    reason: h.remark || '',
+                    date: h.changeDate ? h.changeDate.split('T')[0] : ''
+                  });
+                } else if (h.actionType === 'LEAVE') {
+                  resignationList.push({
+                    id: h.id,
+                    employeeId: emp.id,
+                    employeeName: emp.name,
+                    departmentName: emp.department?.departmentName || '',
+                    positionTitle: emp.position?.positionName || '',
+                    reason: h.remark || '',
+                    lastDate: h.changeDate ? h.changeDate.split('T')[0] : '',
+                    handoverStatus: 'completed',
+                    status: 'approved',
+                    date: h.changeDate ? h.changeDate.split('T')[0] : ''
+                  });
+                }
+              }
+            }
+          }
+
+          setOnboarding(onboardingList.length > 0 ? onboardingList : initialOnboarding);
+          setRegularization(regularizationList.length > 0 ? regularizationList : initialRegularization);
+          setPromotion(promotionList.length > 0 ? promotionList : initialPromotion);
+          setResignation(resignationList.length > 0 ? resignationList : initialResignation);
         }
 
         // 4. Fetch attendance records
-        const attRes = await fetch('/api/attendance?employeeId=ALL&month=2026-07', { headers });
+        const currentMonth = new Date().toISOString().slice(0, 7);
+        const attRes = await fetch(`/api/attendance?employeeId=ALL&month=${currentMonth}`, { headers });
         const attData = await attRes.json();
         if (attRes.ok && attData.code === 200) {
           setAttendance(
@@ -323,8 +415,61 @@ export default function App() {
           );
         }
 
+        // 5.1 Fetch recruitment jobs (demands)
+        try {
+          const jobsRes = await fetch('/api/jobs', { headers });
+          const jobsData = await jobsRes.json();
+          if (jobsRes.ok && jobsData.code === 200) {
+            setRecruitmentDemands(
+              jobsData.data.map((j: any) => ({
+                id: j.id,
+                title: j.position,
+                departmentId: j.departmentId,
+                departmentName: j.department?.departmentName || '',
+                headCount: j.headCount,
+                requirement: j.requirement || '',
+                status: j.status === 'OPEN' ? 'open' : 'closed',
+                createTime: j.createTime
+              }))
+            );
+          }
+        } catch (e) {
+          console.error('Error fetching recruitment jobs:', e);
+        }
+
+        // 5.2 Fetch candidates (resumes)
+        try {
+          const candidatesRes = await fetch('/api/jobs', { headers });
+          const candidatesData = await candidatesRes.json();
+          if (candidatesRes.ok && candidatesData.code === 200) {
+            const allCandidates: CandidateResume[] = [];
+            for (const job of candidatesData.data || []) {
+              const candRes = await fetch(`/api/jobs/${job.id}/candidates`, { headers });
+              const candData = await candRes.json();
+              if (candRes.ok && candData.code === 200) {
+                for (const c of candData.data || []) {
+                  allCandidates.push({
+                    id: c.id,
+                    name: c.name,
+                    gender: '男',
+                    education: '',
+                    experienceYears: 0,
+                    currentCompany: '',
+                    currentTitle: '',
+                    skills: [],
+                    status: c.stage?.toLowerCase() || 'new'
+                  });
+                }
+              }
+            }
+            setResumes(allCandidates.length > 0 ? allCandidates : initialResumes);
+          }
+        } catch (e) {
+          console.error('Error fetching candidates:', e);
+        }
+
         // 6. Fetch payslips
-        const payRes = await fetch('/api/salary?month=2026-07', { headers });
+        const payRes = await fetch(`/api/salary?month=${currentMonth}`, { headers });
         const payData = await payRes.json();
         if (payRes.ok && payData.code === 200) {
           setPayslips(
@@ -342,6 +487,46 @@ export default function App() {
               status: s.status === 'PAID' ? 'paid' : s.status === 'CONFIRMED' ? 'sent' : 'calculated',
             }))
           );
+        }
+
+        // 7. Fetch performance cycles and records
+        try {
+          const perfCyclesRes = await fetch('/api/performance/cycles', { headers });
+          const perfCyclesData = await perfCyclesRes.json();
+          if (perfCyclesRes.ok && perfCyclesData.code === 200) {
+            const activeCycle = perfCyclesData.data?.find((c: any) => c.status === 'IN_PROGRESS');
+            if (activeCycle) {
+              const perfRecordsRes = await fetch(`/api/performance/cycles/${activeCycle.id}/records`, { headers });
+              const perfRecordsData = await perfRecordsRes.json();
+              if (perfRecordsRes.ok && perfRecordsData.code === 200) {
+                setPerformanceRecords(perfRecordsData.data || []);
+              }
+            }
+          }
+        } catch (e) {
+          console.error('Error fetching performance data:', e);
+        }
+
+        // 8. Fetch pending approvals
+        try {
+          const approvalsRes = await fetch('/api/approvals/pending', { headers });
+          const approvalsData = await approvalsRes.json();
+          if (approvalsRes.ok && approvalsData.code === 200) {
+            setPendingApprovals(approvalsData.data || []);
+          }
+        } catch (e) {
+          console.error('Error fetching approvals data:', e);
+        }
+
+        // 9. Fetch dashboard data
+        try {
+          const dashRes = await fetch('/api/dashboard', { headers });
+          const dashData = await dashRes.json();
+          if (dashRes.ok && dashData.code === 200) {
+            setDashboardData(dashData.data);
+          }
+        } catch (e) {
+          console.error('Error fetching dashboard data:', e);
         }
       } catch (err) {
         console.error('Error fetching backend core data:', err);
@@ -467,35 +652,41 @@ export default function App() {
   // Handler: Request regular
   const handleAddRegularization = async (reg: Partial<RegularizationRequest>) => {
     try {
-      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-      await fetch(`/api/employees/${reg.employeeId}/regularize`, {
-        method: 'POST', headers,
+      await apiCall(`/api/employees/${reg.employeeId}/regularize`, {
+        method: 'POST',
         body: JSON.stringify({ remark: reg.selfEvaluation || '试用期转正' })
       });
       await reloadEmployees();
-    } catch (e) { console.error(e); }
+    } catch (e: any) {
+      console.error(e);
+      alert(`转正失败: ${e.message}`);
+    }
   };
 
   const handleInitiatePromotion = async (req: Partial<PromotionRequest>) => {
     try {
-      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-      await fetch(`/api/employees/${req.employeeId}/transfer`, {
-        method: 'POST', headers,
+      await apiCall(`/api/employees/${req.employeeId}/transfer`, {
+        method: 'POST',
         body: JSON.stringify({ remark: req.reason || '调岗晋升' })
       });
       await reloadEmployees();
-    } catch (e) { console.error(e); }
+    } catch (e: any) {
+      console.error(e);
+      alert(`晋升失败: ${e.message}`);
+    }
   };
 
   const handleInitiateResignation = async (req: Partial<ResignationRequest>) => {
     try {
-      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-      await fetch(`/api/employees/${req.employeeId}/resign`, {
-        method: 'POST', headers,
+      await apiCall(`/api/employees/${req.employeeId}/resign`, {
+        method: 'POST',
         body: JSON.stringify({ lastWorkingDate: req.lastDate || new Date().toISOString(), reason: req.reason || '个人原因' })
       });
       await reloadEmployees();
-    } catch (e) { console.error(e); }
+    } catch (e: any) {
+      console.error(e);
+      alert(`离职操作失败: ${e.message}`);
+    }
   };
 
   // Handler: Add OnboardingTask
@@ -696,9 +887,8 @@ export default function App() {
 
   const handleAddInterview = async (int: Partial<InterviewRecord>) => {
     try {
-      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-      await fetch('/api/interviews', {
-        method: 'POST', headers,
+      await apiCall('/api/interviews', {
+        method: 'POST',
         body: JSON.stringify({
           candidateId: int.candidateId || '',
           scheduledAt: (int.date || new Date().toISOString().split('T')[0]) + 'T' + ((int.timeSlot || '10:00').split('-')[0]?.trim() || '10:00') + ':00',
@@ -707,25 +897,29 @@ export default function App() {
         })
       });
       await reloadInterviews();
-    } catch (e) { console.error(e); }
+    } catch (e: any) {
+      console.error(e);
+      alert(`添加面试失败: ${e.message}`);
+    }
   };
 
   const handleUpdateInterview = async (id: string, fields: Partial<InterviewRecord>) => {
     try {
-      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
       const body: any = {};
       if (fields.feedback) body.feedback = fields.feedback;
       if (fields.status === 'completed') body.result = 'PASS'; else if (fields.status === 'canceled') body.result = 'FAIL';
-      await fetch('/api/interviews/' + id, { method: 'PUT', headers, body: JSON.stringify(body) });
+      await apiCall(`/api/interviews/${id}`, { method: 'PUT', body: JSON.stringify(body) });
       await reloadInterviews();
-    } catch (e) { console.error(e); }
+    } catch (e: any) {
+      console.error(e);
+      alert(`更新面试失败: ${e.message}`);
+    }
   };
 
   const handleAddOffer = async (off: Partial<OfferRecord>) => {
     try {
-      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-      const res = await fetch('/api/offers', {
-        method: 'POST', headers,
+      await apiCall('/api/offers', {
+        method: 'POST',
         body: JSON.stringify({
           candidateId: off.candidateId || '',
           position: off.positionTitle || '',
@@ -734,69 +928,86 @@ export default function App() {
           jobId: null,
         })
       });
-      if (res.ok) await reloadOffers();
-    } catch (e) { console.error(e); }
+      await reloadOffers();
+    } catch (e: any) {
+      console.error(e);
+      alert(`添加Offer失败: ${e.message}`);
+    }
   };
 
   const handleUpdateOffer = async (id: string, fields: Partial<OfferRecord>) => {
     try {
-      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
       if (fields.status === 'pending_approval') {
-        await fetch('/api/offers/' + id + '/submit', { method: 'PUT', headers });
+        await apiCall(`/api/offers/${id}/submit`, { method: 'PUT' });
       } else if (fields.status === 'sent') {
-        await fetch('/api/offers/' + id + '/send', { method: 'PUT', headers });
+        await apiCall(`/api/offers/${id}/send`, { method: 'PUT' });
       } else if (fields.status === 'accepted') {
-        await fetch('/api/offers/' + id + '/accept', { method: 'PUT', headers });
+        await apiCall(`/api/offers/${id}/accept`, { method: 'PUT' });
       } else if (fields.status === 'declined') {
-        await fetch('/api/offers/' + id + '/decline', { method: 'PUT', headers });
+        await apiCall(`/api/offers/${id}/decline`, { method: 'PUT' });
       }
       await reloadOffers();
-    } catch (e) { console.error(e); }
+    } catch (e: any) {
+      console.error(e);
+      alert(`更新Offer失败: ${e.message}`);
+    }
   };
 
   // Training handlers
   const handleCreateCourse = async (course: any) => {
     try {
-      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-      await fetch('/api/training/courses', {
-        method: 'POST', headers,
+      await apiCall('/api/training/courses', {
+        method: 'POST',
         body: JSON.stringify({ name: course.title, teacher: course.lecturer, duration: (course.credits || 3) * 60 })
       });
-    } catch (e) { console.error(e); }
+    } catch (e: any) {
+      console.error(e);
+      alert(`创建课程失败: ${e.message}`);
+    }
   };
 
   const handleSubmitEvaluation = async (employeeId: string, score: number, result: string, comment: string) => {
     try {
-      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-      // Find the first active performance cycle and create a record, or submit direct
-      // For simplicity, use the employee update to log it
-      await fetch('/api/employees/' + employeeId + '/regularize', {
-        method: 'POST', headers,
-        body: JSON.stringify({ remark: `绩效评定: ${result} | ${comment || ''}` })
+      // Use performance API instead of regularize endpoint
+      await apiCall('/api/performance/records', {
+        method: 'POST',
+        body: JSON.stringify({
+          employeeId,
+          selfScore: score,
+          finalScore: score,
+          result,
+          managerComment: comment
+        })
       });
-    } catch (e) { console.error("eval submit error:", e); }
+    } catch (e: any) {
+      console.error(e);
+      alert(`提交绩效评定失败: ${e.message}`);
+    }
   };
 
   const handleClaimWelfare = async (dto: { employeeId: string; type: string; name: string; amount: number; date: string; description?: string }) => {
     try {
-      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-      await fetch('/api/benefits/welfare', { method: 'POST', headers, body: JSON.stringify(dto) });
-    } catch (e) { console.error(e); }
+      await apiCall('/api/benefits/welfare', { method: 'POST', body: JSON.stringify(dto) });
+    } catch (e: any) {
+      console.error(e);
+      alert(`发放福利失败: ${e.message}`);
+    }
   };
 
   const handleEnrollTraining = async (courseId: string, employeeId: string) => {
     try {
-      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-      await fetch('/api/training/enroll', { method: 'POST', headers, body: JSON.stringify({ courseId, employeeId }) });
-    } catch (e) { console.error(e); }
+      await apiCall('/api/training/enroll', { method: 'POST', body: JSON.stringify({ courseId, employeeId }) });
+    } catch (e: any) {
+      console.error(e);
+      alert(`报名培训失败: ${e.message}`);
+    }
   };
 
   // Contracts
   const handleAddContract = async (cnt: Partial<ContractRecord>) => {
     try {
-      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-      await fetch('/api/contracts', {
-        method: 'POST', headers,
+      await apiCall('/api/contracts', {
+        method: 'POST',
         body: JSON.stringify({
           employeeId: cnt.employeeId || '',
           contractType: cnt.type === 'labor' ? 'FIXED_TERM' : 'CONSULTANCY',
@@ -805,22 +1016,28 @@ export default function App() {
         })
       });
       await reloadContracts();
-    } catch (e) { console.error(e); }
+    } catch (e: any) {
+      console.error(e);
+      alert(`添加合同失败: ${e.message}`);
+    }
   };
 
   const handleUpdateContract = async (id: string, fields: Partial<ContractRecord>) => {
     try {
-      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-      await fetch(`/api/contracts/${id}`, { method: 'PUT', headers, body: JSON.stringify(fields) });
+      await apiCall(`/api/contracts/${id}`, { method: 'PUT', body: JSON.stringify(fields) });
       await reloadContracts();
-    } catch (e) { console.error(e); }
+    } catch (e: any) {
+      console.error(e);
+      alert(`更新合同失败: ${e.message}`);
+    }
   };
 
   // Attendance Reload & Handlers
   const reloadAttendance = async () => {
     try {
       const headers = { Authorization: `Bearer ${token}` };
-      const attRes = await fetch('/api/attendance?employeeId=ALL&month=2026-07', { headers });
+      const currentMonth = new Date().toISOString().slice(0, 7);
+      const attRes = await fetch(`/api/attendance?employeeId=ALL&month=${currentMonth}`, { headers });
       const attData = await attRes.json();
       if (attRes.ok && attData.code === 200) {
         setAttendance(
@@ -929,7 +1146,8 @@ export default function App() {
   const reloadPayslips = async () => {
     try {
       const headers = { Authorization: `Bearer ${token}` };
-      const payRes = await fetch('/api/salary?month=2026-07', { headers });
+      const currentMonth = new Date().toISOString().slice(0, 7);
+      const payRes = await fetch(`/api/salary?month=${currentMonth}`, { headers });
       const payData = await payRes.json();
       if (payRes.ok && payData.code === 200) {
         setPayslips(
@@ -964,118 +1182,106 @@ export default function App() {
       const endpoint = isClockOut ? '/api/attendance/clock-out' : '/api/attendance/clock-in';
       const empId = att.employeeId;
       
-      const res = await fetch(endpoint, {
+      await apiCall(endpoint, {
         method: 'POST',
-        headers,
         body: JSON.stringify({ date: dateStr, ...(empId && { employeeId: empId }) })
       });
-      if (res.ok) {
-        await reloadAttendance();
-      }
-    } catch (e) {
+      await reloadAttendance();
+    } catch (e: any) {
       console.error('Error adding attendance:', e);
+      alert(`打卡失败: ${e.message}`);
     }
   };
 
   const handleUpdateAttendance = async (id: string, fields: Partial<AttendanceRecord>) => {
     if (fields.clockOutTime) {
       try {
-        const headers = {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        };
-        const res = await fetch('/api/attendance/clock-out', {
+        await apiCall('/api/attendance/clock-out', {
           method: 'POST',
-          headers,
           body: JSON.stringify({ date: new Date().toISOString().split('T')[0] })
         });
-        if (res.ok) {
-          await reloadAttendance();
-        }
-      } catch (e) {
+        await reloadAttendance();
+      } catch (e: any) {
         console.error('Error updating attendance:', e);
+        alert(`打卡失败: ${e.message}`);
       }
     }
   };
 
   const handleAddLeaveRequest = async (dto: { employeeId: string; leaveType: string; startDate: string; endDate: string; reason: string }) => {
     try {
-      const headers = {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json'
-      };
-      const res = await fetch('/api/leave-requests', {
+      await apiCall('/api/leave-requests', {
         method: 'POST',
-        headers,
         body: JSON.stringify(dto)
       });
-      if (res.ok) {
-        await reloadLeaveRequests();
-      }
-    } catch (e) {
+      await reloadLeaveRequests();
+    } catch (e: any) {
       console.error('Error adding leave request:', e);
+      alert(`提交请假失败: ${e.message}`);
     }
   };
 
   const handleApproveLeaveRequest = async (id: string, approved: boolean) => {
     try {
-      const headers = {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json'
-      };
-      const res = await fetch(`/api/leave-requests/${id}/approve`, {
+      await apiCall(`/api/leave-requests/${id}/approve`, {
         method: 'PUT',
-        headers,
         body: JSON.stringify({ approved })
       });
-      if (res.ok) {
-        await reloadLeaveRequests();
-      }
-    } catch (e) {
+      await reloadLeaveRequests();
+    } catch (e: any) {
       console.error('Error approving leave request:', e);
+      alert(`审批请假失败: ${e.message}`);
     }
   };
 
   // Payroll Handlers
   const handleAddPayslip = async (slip: Partial<PaySlipRecord>) => {
     try {
-      const headers = {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json'
-      };
-      const res = await fetch('/api/salary', {
+      await apiCall('/api/salary', {
         method: 'POST',
-        headers,
         body: JSON.stringify({
           employeeId: slip.employeeId,
-          month: slip.month || '2026-07',
+          month: slip.month || new Date().toISOString().slice(0, 7),
           baseSalary: slip.base || 10000,
           bonus: slip.bonus || 2000,
           totalSalary: slip.netPay || 10800,
         })
       });
-      if (res.ok) {
-        await reloadPayslips();
-      }
-    } catch (e) {
+      await reloadPayslips();
+    } catch (e: any) {
       console.error('Error adding payslip:', e);
+      alert(`添加薪资单失败: ${e.message}`);
     }
   };
 
   const handleUpdatePayslip = async (id: string, fields: Partial<PaySlipRecord>) => {
     if (fields.status === 'paid' || fields.status === 'sent') {
       try {
-        const headers = { Authorization: `Bearer ${token}` };
-        const res = await fetch(`/api/salary/${id}/confirm`, {
-          method: 'PUT',
-          headers
+        await apiCall(`/api/salary/${id}/confirm`, {
+          method: 'PUT'
         });
-        if (res.ok) {
-          await reloadPayslips();
-        }
-      } catch (e) {
+        await reloadPayslips();
+      } catch (e: any) {
         console.error('Error updating payslip:', e);
+        alert(`确认薪资失败: ${e.message}`);
       }
+    }
+  };
+
+  // Approval handlers
+  const handleApproveRequest = async (instanceId: string, approved: boolean, comment?: string) => {
+    try {
+      await apiCall(`/api/approvals/instances/${instanceId}/process`, {
+        method: 'PUT',
+        body: JSON.stringify({ action: approved ? 'APPROVE' : 'REJECT', comment })
+      });
+      // Reload pending approvals
+      const approvalsRes = await apiCall('/api/approvals/pending');
+      setPendingApprovals(approvalsRes.data || []);
+      alert(approved ? '审批通过' : '已驳回');
+    } catch (e: any) {
+      console.error('Error processing approval:', e);
+      alert(`审批操作失败: ${e.message}`);
     }
   };
 
@@ -1362,6 +1568,7 @@ export default function App() {
               onAddOffer={handleAddOffer}
               onUpdateOffer={handleUpdateOffer}
               darkMode={darkMode}
+              token={token || ''}
             />
           )}
 
@@ -1385,6 +1592,7 @@ export default function App() {
               onAddLeaveRequest={handleAddLeaveRequest}
               onApproveLeaveRequest={handleApproveLeaveRequest}
               darkMode={darkMode}
+              token={token || ''}
             />
           )}
 
@@ -1455,12 +1663,14 @@ export default function App() {
               employees={employees}
               departments={departments}
               darkMode={darkMode}
+              dashboardData={dashboardData}
             />
           )}
 
           {activeTab === 'system' && (
             <SystemModule
               darkMode={darkMode}
+              token={token || ''}
             />
           )}
 
@@ -1472,6 +1682,7 @@ export default function App() {
             <AIAssistant
               employees={employees}
               darkMode={darkMode}
+              token={token || ''}
             />
           )}
 

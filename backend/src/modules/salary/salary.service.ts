@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+} from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 
 @Injectable()
@@ -9,8 +13,14 @@ export class SalaryService {
 
   async findAll(tenantId: string, month?: string) {
     return this.prisma.salaryRecord.findMany({
-      where: { employee: { tenantId, deleted: 0 }, deleted: 0, ...(month && { month }) },
-      include: { employee: { select: { id: true, name: true, employeeNo: true } } },
+      where: {
+        employee: { tenantId, deleted: 0 },
+        deleted: 0,
+        ...(month && { month }),
+      },
+      include: {
+        employee: { select: { id: true, name: true, employeeNo: true } },
+      },
       orderBy: [{ month: 'desc' }, { createTime: 'desc' }],
     });
   }
@@ -18,7 +28,16 @@ export class SalaryService {
   async findOne(id: string) {
     const record = await this.prisma.salaryRecord.findFirst({
       where: { id, deleted: 0 },
-      include: { employee: { select: { id: true, name: true, employeeNo: true, departmentId: true } } },
+      include: {
+        employee: {
+          select: {
+            id: true,
+            name: true,
+            employeeNo: true,
+            departmentId: true,
+          },
+        },
+      },
     });
     if (!record) throw new NotFoundException(`Salary record not found: ${id}`);
     return record;
@@ -27,7 +46,9 @@ export class SalaryService {
   async findByEmployee(employeeId: string) {
     return this.prisma.salaryRecord.findMany({
       where: { employeeId, deleted: 0 },
-      include: { employee: { select: { id: true, name: true, employeeNo: true } } },
+      include: {
+        employee: { select: { id: true, name: true, employeeNo: true } },
+      },
       orderBy: { month: 'desc' },
     });
   }
@@ -38,14 +59,23 @@ export class SalaryService {
     const deductions = dto.deductions ?? 0;
     const socialInsurance = dto.socialInsurance ?? 0;
     const providentFund = dto.providentFund ?? 0;
-    const totalSalary = base + bonus - deductions - socialInsurance - providentFund;
+    const totalSalary =
+      base + bonus - deductions - socialInsurance - providentFund;
     return this.prisma.salaryRecord.create({
       data: {
-        employeeId: dto.employeeId, month: dto.month,
-        baseSalary: base, bonus, deductions, socialInsurance, providentFund,
-        totalSalary, status: 'DRAFT',
+        employeeId: dto.employeeId,
+        month: dto.month,
+        baseSalary: base,
+        bonus,
+        deductions,
+        socialInsurance,
+        providentFund,
+        totalSalary,
+        status: 'DRAFT',
       },
-      include: { employee: { select: { id: true, name: true, employeeNo: true } } },
+      include: {
+        employee: { select: { id: true, name: true, employeeNo: true } },
+      },
     });
   }
 
@@ -54,19 +84,33 @@ export class SalaryService {
     const base = dto.baseSalary ?? Number(record.baseSalary);
     const bonus = dto.bonus ?? Number(record.bonus);
     const deductions = dto.deductions ?? Number(record.deductions);
-    const socialInsurance = dto.socialInsurance ?? Number(record.socialInsurance);
+    const socialInsurance =
+      dto.socialInsurance ?? Number(record.socialInsurance);
     const providentFund = dto.providentFund ?? Number(record.providentFund);
-    const totalSalary = base + bonus - deductions - socialInsurance - providentFund;
+    const totalSalary =
+      base + bonus - deductions - socialInsurance - providentFund;
     return this.prisma.salaryRecord.update({
       where: { id },
-      data: { baseSalary: base, bonus, deductions, socialInsurance, providentFund, totalSalary },
-      include: { employee: { select: { id: true, name: true, employeeNo: true } } },
+      data: {
+        baseSalary: base,
+        bonus,
+        deductions,
+        socialInsurance,
+        providentFund,
+        totalSalary,
+      },
+      include: {
+        employee: { select: { id: true, name: true, employeeNo: true } },
+      },
     });
   }
 
   async remove(id: string) {
     await this.findOne(id);
-    return this.prisma.salaryRecord.update({ where: { id }, data: { deleted: 1 } });
+    return this.prisma.salaryRecord.update({
+      where: { id },
+      data: { deleted: 1 },
+    });
   }
 
   // ==================== STATUS TRANSITIONS ====================
@@ -75,7 +119,9 @@ export class SalaryService {
     return this.prisma.salaryRecord.update({
       where: { id },
       data: { status: 'CONFIRMED' },
-      include: { employee: { select: { id: true, name: true, employeeNo: true } } },
+      include: {
+        employee: { select: { id: true, name: true, employeeNo: true } },
+      },
     });
   }
 
@@ -83,7 +129,9 @@ export class SalaryService {
     return this.prisma.salaryRecord.update({
       where: { id },
       data: { status: 'PAID' },
-      include: { employee: { select: { id: true, name: true, employeeNo: true } } },
+      include: {
+        employee: { select: { id: true, name: true, employeeNo: true } },
+      },
     });
   }
 
@@ -113,7 +161,8 @@ export class SalaryService {
     const employee = await this.prisma.employee.findFirst({
       where: { id: employeeId, tenantId, deleted: 0 },
     });
-    if (!employee) throw new NotFoundException(`Employee not found: ${employeeId}`);
+    if (!employee)
+      throw new NotFoundException(`Employee not found: ${employeeId}`);
 
     // Get config
     const config = await this.findConfig(tenantId);
@@ -128,16 +177,24 @@ export class SalaryService {
     });
 
     // Calculate deductions
-    const lateCount = attendance.filter(a => a.status === 'LATE').length;
-    const absentCount = attendance.filter(a => a.status === 'ABSENT').length;
+    const lateCount = attendance.filter((a) => a.status === 'LATE').length;
+    const absentCount = attendance.filter((a) => a.status === 'ABSENT').length;
     const lateDeduction = lateCount * 100;
     const absentDeduction = absentCount * 200;
 
     // Get overtime hours
     const overtimes = await this.prisma.overtimeRecord.findMany({
-      where: { employeeId, status: 'APPROVED', startDate: { gte: startDate }, endDate: { lte: endDate } },
+      where: {
+        employeeId,
+        status: 'APPROVED',
+        startDate: { gte: startDate },
+        endDate: { lte: endDate },
+      },
     });
-    const overtimeHours = overtimes.reduce((sum, o) => sum + Number(o.hours), 0);
+    const overtimeHours = overtimes.reduce(
+      (sum, o) => sum + Number(o.hours),
+      0,
+    );
 
     // Base salary from employee's latest salary record or from the employee
     const latestSalary = await this.prisma.salaryRecord.findFirst({
@@ -154,11 +211,36 @@ export class SalaryService {
     }
 
     const bonus = 0; // No auto-bonus, manual entry
-    const socialInsurance = Math.round(baseSalary * Number(config.socialSecRate));
-    const providentFund = Math.round(baseSalary * Number(config.housingFundRate));
+    const socialInsurance = Math.round(
+      baseSalary * Number(config.socialSecRate),
+    );
+    const providentFund = Math.round(
+      baseSalary * Number(config.housingFundRate),
+    );
+    const overtimePay = Math.round(
+      overtimeHours * (baseSalary / 21.75 / 8) * Number(config.overtimeRate),
+    );
     const deductions = lateDeduction + absentDeduction;
-    const tax = Math.max(0, Math.round((baseSalary + bonus - socialInsurance - providentFund - Number(config.taxThreshold)) * 0.1));
-    const totalSalary = baseSalary + bonus - deductions - socialInsurance - providentFund - tax;
+    const tax = Math.max(
+      0,
+      Math.round(
+        (baseSalary +
+          bonus +
+          overtimePay -
+          socialInsurance -
+          providentFund -
+          Number(config.taxThreshold)) *
+          0.1,
+      ),
+    );
+    const totalSalary =
+      baseSalary +
+      bonus +
+      overtimePay -
+      deductions -
+      socialInsurance -
+      providentFund -
+      tax;
 
     // Create or get existing record
     const existing = await this.prisma.salaryRecord.findFirst({
@@ -168,17 +250,34 @@ export class SalaryService {
     if (existing) {
       return this.prisma.salaryRecord.update({
         where: { id: existing.id },
-        data: { baseSalary, bonus, deductions, socialInsurance, providentFund, totalSalary },
-        include: { employee: { select: { id: true, name: true, employeeNo: true } } },
+        data: {
+          baseSalary,
+          bonus,
+          deductions,
+          socialInsurance,
+          providentFund,
+          totalSalary,
+        },
+        include: {
+          employee: { select: { id: true, name: true, employeeNo: true } },
+        },
       });
     }
     return this.prisma.salaryRecord.create({
       data: {
-        employeeId, month,
-        baseSalary, bonus, deductions, socialInsurance, providentFund,
-        totalSalary, status: 'DRAFT',
+        employeeId,
+        month,
+        baseSalary,
+        bonus,
+        deductions,
+        socialInsurance,
+        providentFund,
+        totalSalary,
+        status: 'DRAFT',
       },
-      include: { employee: { select: { id: true, name: true, employeeNo: true } } },
+      include: {
+        employee: { select: { id: true, name: true, employeeNo: true } },
+      },
     });
   }
 
@@ -206,11 +305,17 @@ export class SalaryService {
     const config = await this.prisma.salaryConfig.findFirst({
       where: { status: 1 },
     });
-    const tax = Math.max(0, Math.round(
-      (Number(record.baseSalary) + Number(record.bonus)
-       - Number(record.socialInsurance) - Number(record.providentFund)
-       - (Number(config?.taxThreshold ?? 5000))) * 0.1
-    ));
+    const tax = Math.max(
+      0,
+      Math.round(
+        (Number(record.baseSalary) +
+          Number(record.bonus) -
+          Number(record.socialInsurance) -
+          Number(record.providentFund) -
+          Number(config?.taxThreshold ?? 5000)) *
+          0.1,
+      ),
+    );
 
     return {
       ...record,

@@ -152,7 +152,13 @@ export default function RiskRadar({ darkMode, token }: RiskRadarProps) {
     try {
       setReportLoading(true);
       const headers = { Authorization: `Bearer ${token}` };
-      const res = await fetch(`/api/risk/weekly-report?week=2026-W28`, { headers });
+      // Calculate current ISO week number
+      const now = new Date();
+      const startOfYear = new Date(now.getFullYear(), 0, 1);
+      const days = Math.floor((now.getTime() - startOfYear.getTime()) / (24 * 60 * 60 * 1000));
+      const weekNumber = Math.ceil((days + startOfYear.getDay() + 1) / 7);
+      const currentWeek = `${now.getFullYear()}-W${String(weekNumber).padStart(2, '0')}`;
+      const res = await fetch(`/api/risk/weekly-report?week=${currentWeek}`, { headers });
       const data = await res.json();
       // Backend double-wraps: { code, data: { code, data: <report> } }
       const inner = data?.data;

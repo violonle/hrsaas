@@ -42,6 +42,7 @@ interface RecruitmentProps {
   onAddOffer: (off: Partial<OfferRecord>) => void;
   onUpdateOffer: (id: string, off: Partial<OfferRecord>) => void;
   darkMode: boolean;
+  token?: string;
 }
 
 export default function Recruitment({
@@ -58,7 +59,8 @@ export default function Recruitment({
   onUpdateInterview,
   onAddOffer,
   onUpdateOffer,
-  darkMode
+  darkMode,
+  token
 }: RecruitmentProps) {
   const [subTab, setSubTab] = useState<'demands' | 'resumes' | 'interviews' | 'offers'>('demands');
 
@@ -188,26 +190,28 @@ export default function Recruitment({
     setAiFeedbackText('AI 人才分析师正在深度扫描简历并对比岗位标准要求中，请稍候...');
 
     try {
-      const response = await fetch('/api/gemini/chat', {
+      const response = await fetch('/api/ai/match-resume', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
         body: JSON.stringify({
-          action: 'match_resume',
-          positionContext: matchingPos,
-          resumeContext: resume
+          jobId: matchingPos.id || matchingPos.title,
+          candidateIds: [resume.id]
         })
       });
       const data = await response.json();
-      if (data.success) {
-        setAiFeedbackText(data.answer);
+      if (data.result) {
+        setAiFeedbackText(data.result);
         // Also update local mock data with scores
         const randomScore = Math.floor(Math.random() * 20) + 75; // 75-95
         onUpdateResume(resume.id, {
           score: randomScore,
-          matchReason: `${matchingPos.title} 匹配评语: ${data.answer.substring(0, 160)}...`
+          matchReason: `${matchingPos.title} 匹配评语: ${data.result.substring(0, 160)}...`
         });
       } else {
-        setAiFeedbackText("AI 解析出错: " + data.message);
+        setAiFeedbackText("AI 解析出错: " + (data.message || '未知错误'));
       }
     } catch (err: any) {
       console.error(err);

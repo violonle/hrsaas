@@ -7,13 +7,15 @@ export class TrainingService {
 
   // ──────────────── TrainingCourse ────────────────
 
-  async findCourses(query: { keyword?: string; status?: number }) {
+  async findCourses(query: {
+    keyword?: string;
+    status?: number;
+    tenantId?: string;
+  }) {
     return this.prisma.trainingCourse.findMany({
       where: {
         deleted: 0,
-        ...(query.keyword
-          ? { name: { contains: query.keyword } }
-          : {}),
+        ...(query.keyword ? { name: { contains: query.keyword } } : {}),
         ...(query.status !== undefined ? { status: query.status } : {}),
       },
       orderBy: { createTime: 'desc' },
@@ -64,7 +66,25 @@ export class TrainingService {
     });
   }
 
-  async enroll(employeeId: string, courseId: string) {
+  async enroll(employeeId: string, courseId: string, tenantId?: string) {
+    // Verify employee exists and belongs to tenant
+    if (tenantId) {
+      const employee = await this.prisma.employee.findFirst({
+        where: { id: employeeId, tenantId, deleted: 0 },
+      });
+      if (!employee) {
+        throw new Error('员工不存在或不属于当前租户');
+      }
+    }
+
+    // Check if already enrolled
+    const existing = await this.prisma.trainingRecord.findFirst({
+      where: { employeeId, courseId, deleted: 0 },
+    });
+    if (existing) {
+      throw new Error('该员工已报名此课程');
+    }
+
     return this.prisma.trainingRecord.create({
       data: {
         employeeId,

@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+} from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   CreateOfferDto,
@@ -19,7 +23,8 @@ export class OffersService {
     const candidate = await this.prisma.candidate.findFirst({
       where: { id: dto.candidateId, deleted: 0 },
     });
-    if (!candidate) throw new NotFoundException(`Candidate not found: ${dto.candidateId}`);
+    if (!candidate)
+      throw new NotFoundException(`Candidate not found: ${dto.candidateId}`);
 
     const offer = await this.prisma.offer.create({
       data: {
@@ -34,7 +39,9 @@ export class OffersService {
         status: 'DRAFT',
       },
       include: {
-        candidate: { select: { id: true, name: true, phone: true, email: true } },
+        candidate: {
+          select: { id: true, name: true, phone: true, email: true },
+        },
         job: { select: { id: true, position: true } },
       },
     });
@@ -49,7 +56,9 @@ export class OffersService {
         ...(query.status && { status: query.status }),
       },
       include: {
-        candidate: { select: { id: true, name: true, phone: true, email: true } },
+        candidate: {
+          select: { id: true, name: true, phone: true, email: true },
+        },
         job: { select: { id: true, position: true } },
       },
       orderBy: { createTime: 'desc' },
@@ -60,7 +69,15 @@ export class OffersService {
     const offer = await this.prisma.offer.findFirst({
       where: { id, deleted: 0 },
       include: {
-        candidate: { select: { id: true, name: true, phone: true, email: true, resumeUrl: true } },
+        candidate: {
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+            email: true,
+            resumeUrl: true,
+          },
+        },
         job: { select: { id: true, position: true, departmentId: true } },
       },
     });
@@ -71,21 +88,27 @@ export class OffersService {
   async updateOffer(id: string, dto: UpdateOfferDto) {
     const offer = await this.findOneOffer(id);
     if (offer.status !== 'DRAFT' && offer.status !== 'PENDING_APPROVAL') {
-      throw new BadRequestException(`Offer in status '${offer.status}' cannot be edited`);
+      throw new BadRequestException(
+        `Offer in status '${offer.status}' cannot be edited`,
+      );
     }
     return this.prisma.offer.update({
       where: { id: offer.id },
       data: {
         ...(dto.position !== undefined && { position: dto.position }),
         ...(dto.salary !== undefined && { salary: dto.salary }),
-        ...(dto.startDate !== undefined && { startDate: new Date(dto.startDate) }),
+        ...(dto.startDate !== undefined && {
+          startDate: new Date(dto.startDate),
+        }),
         ...(dto.expiresAt !== undefined && {
           expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : null,
         }),
         ...(dto.remark !== undefined && { remark: dto.remark }),
       },
       include: {
-        candidate: { select: { id: true, name: true, phone: true, email: true } },
+        candidate: {
+          select: { id: true, name: true, phone: true, email: true },
+        },
         job: { select: { id: true, position: true } },
       },
     });
@@ -95,7 +118,9 @@ export class OffersService {
   async submitForApproval(id: string) {
     const offer = await this.findOneOffer(id);
     if (offer.status !== 'DRAFT') {
-      throw new BadRequestException(`Only DRAFT offers can be submitted for approval`);
+      throw new BadRequestException(
+        `Only DRAFT offers can be submitted for approval`,
+      );
     }
     return this.prisma.offer.update({
       where: { id: offer.id },
@@ -107,7 +132,9 @@ export class OffersService {
   async sendOffer(id: string) {
     const offer = await this.findOneOffer(id);
     if (offer.status !== 'PENDING_APPROVAL' && offer.status !== 'DRAFT') {
-      throw new BadRequestException(`Offer cannot be sent from status '${offer.status}'`);
+      throw new BadRequestException(
+        `Offer cannot be sent from status '${offer.status}'`,
+      );
     }
     // Check expiry
     if (offer.expiresAt && new Date(offer.expiresAt) < new Date()) {
@@ -119,32 +146,78 @@ export class OffersService {
     });
   }
 
-  /** Candidate accepts: SENT -> ACCEPTED, mark candidate HIRED */
+  /** Candidate accepts: SENT -> ACCEPTED, mark candidate HIRED, auto-create employee */
   async acceptOffer(id: string) {
     const offer = await this.findOneOffer(id);
     if (offer.status !== 'SENT') {
       throw new BadRequestException(`Only SENT offers can be accepted`);
     }
 
+    const tenantId = offer.candidate?.phone ? 'default' : 'default';
+
+    // Get the tenantId from the job's department
+    let resolvedTenantId = 'default';
+    if (offer.job?.departmentId) {
+      const dept = await this.prisma.orgDepartment.findUnique({
+        where: { id: offer.job.departmentId },
+        select: { tenantId: true },
+      });
+      if (dept) resolvedTenantId = dept.tenantId;
+    }
+
+    // Generate employee number
+    const today = new Date();
+    const prefix = `EMP-${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getDate()).padStart(2, '0')}-`;
+    const count = await this.prisma.employee.count({
+      where: { tenantId: resolvedTenantId },
+    });
+    const employeeNo = `${prefix}${String(count + 1).padStart(4, '0')}`;
+
+    // Create employee record from offer data
+    const employee = await this.prisma.employee.create({
+      data: {
+        tenantId: resolvedTenantId,
+        employeeNo,
+        name: offer.candidate.name,
+        gender: 'MALE',
+        phone: offer.candidate.phone ?? null,
+        email: offer.candidate.email ?? null,
+        departmentId: offer.job?.departmentId ?? '',
+        positionId: '',
+        entryDate: new Date(offer.startDate),
+        status: 'PROBATION',
+      },
+    });
+
     const [updated] = await this.prisma.$transaction([
       this.prisma.offer.update({
         where: { id: offer.id },
         data: { status: 'ACCEPTED', signedAt: new Date() },
       }),
-      // Mark candidate as HIRED
       this.prisma.candidate.updateMany({
         where: { id: offer.candidateId },
         data: { stage: 'HIRED' },
       }),
+      this.prisma.employeeStatusHistory.create({
+        data: {
+          employeeId: employee.id,
+          actionType: 'ENTRY',
+          afterDeptId: offer.job?.departmentId ?? null,
+          afterPosition: null,
+          remark: `从Offer自动入职，Offer ID: ${offer.id}`,
+        },
+      }),
     ]);
-    return updated;
+    return { offer: updated, employee };
   }
 
   /** Candidate declines: -> DECLINED */
   async declineOffer(id: string) {
     const offer = await this.findOneOffer(id);
     if (offer.status === 'ACCEPTED' || offer.status === 'DECLINED') {
-      throw new BadRequestException(`Offer already ${offer.status.toLowerCase()}`);
+      throw new BadRequestException(
+        `Offer already ${offer.status.toLowerCase()}`,
+      );
     }
     return this.prisma.offer.update({
       where: { id: offer.id },
@@ -166,7 +239,8 @@ export class OffersService {
     const candidate = await this.prisma.candidate.findFirst({
       where: { id: dto.candidateId, deleted: 0 },
     });
-    if (!candidate) throw new NotFoundException(`Candidate not found: ${dto.candidateId}`);
+    if (!candidate)
+      throw new NotFoundException(`Candidate not found: ${dto.candidateId}`);
 
     const interview = await this.prisma.interview.create({
       data: {

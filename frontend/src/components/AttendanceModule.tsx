@@ -12,6 +12,7 @@ interface AttendanceProps {
   onAddLeaveRequest: (dto: { employeeId: string; leaveType: string; startDate: string; endDate: string; reason: string }) => void;
   onApproveLeaveRequest: (id: string, approved: boolean) => void;
   darkMode: boolean;
+  token?: string;
 }
 
 export default function AttendanceModule({
@@ -22,9 +23,10 @@ export default function AttendanceModule({
   onUpdateAttendance,
   onAddLeaveRequest,
   onApproveLeaveRequest,
-  darkMode
+  darkMode,
+  token
 }: AttendanceProps) {
-  const [subTab, setSubTab] = useState<'punch' | 'shifts' | 'leaves'>('punch');
+  const [subTab, setSubTab] = useState<'punch' | 'shifts' | 'leaves' | 'overtime' | 'businessTrip' | 'abnormal'>('punch');
   const [selectedPunchEmp, setSelectedPunchEmp] = useState('emp-2');
   
   // Custom toast status notification to bypass native window.alert in sandbox iframe
@@ -36,6 +38,117 @@ export default function AttendanceModule({
   const [formStartDate, setFormStartDate] = useState('');
   const [formEndDate, setFormEndDate] = useState('');
   const [formReason, setFormReason] = useState('');
+
+  // Overtime form states
+  const [otEmployeeId, setOtEmployeeId] = useState('');
+  const [otStartDate, setOtStartDate] = useState('');
+  const [otEndDate, setOtEndDate] = useState('');
+  const [otHours, setOtHours] = useState('8');
+  const [otReason, setOtReason] = useState('');
+  const [overtimeList, setOvertimeList] = useState<any[]>([]);
+
+  // Business trip form states
+  const [btEmployeeId, setBtEmployeeId] = useState('');
+  const [btStartDate, setBtStartDate] = useState('');
+  const [btEndDate, setBtEndDate] = useState('');
+  const [btDestination, setBtDestination] = useState('');
+  const [btPurpose, setBtPurpose] = useState('');
+  const [businessTripList, setBusinessTripList] = useState<any[]>([]);
+
+  // Abnormal attendance
+  const [abnormalList, setAbnormalList] = useState<any[]>([]);
+
+  // Fetch overtime, business trip, abnormal data
+  const fetchAdditionalData = async () => {
+    if (!token) return;
+    const headers = { Authorization: `Bearer ${token}` };
+    try {
+      const [otRes, btRes, abRes] = await Promise.all([
+        fetch('/api/attendance/overtime', { headers }).then(r => r.json()),
+        fetch('/api/attendance/business-trip', { headers }).then(r => r.json()),
+        fetch('/api/attendance/abnormal', { headers }).then(r => r.json()),
+      ]);
+      if (otRes.code === 200) setOvertimeList(otRes.data || []);
+      if (btRes.code === 200) setBusinessTripList(btRes.data || []);
+      if (abRes.code === 200) setAbnormalList(abRes.data || []);
+    } catch (e) {
+      console.error('Error fetching attendance data:', e);
+    }
+  };
+
+  useEffect(() => {
+    fetchAdditionalData();
+  }, [token]);
+
+  const handleSubmitOvertime = async () => {
+    if (!otEmployeeId || !otStartDate || !otEndDate) return;
+    try {
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+      await fetch('/api/attendance/overtime', {
+        method: 'POST', headers,
+        body: JSON.stringify({
+          employeeId: otEmployeeId,
+          startDate: otStartDate,
+          endDate: otEndDate,
+          hours: parseFloat(otHours),
+          reason: otReason
+        })
+      });
+      setOtEmployeeId(''); setOtStartDate(''); setOtEndDate(''); setOtReason('');
+      fetchAdditionalData();
+      alert('加班申请已提交');
+    } catch (e) {
+      alert('提交失败');
+    }
+  };
+
+  const handleSubmitBusinessTrip = async () => {
+    if (!btEmployeeId || !btStartDate || !btEndDate || !btDestination) return;
+    try {
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+      await fetch('/api/attendance/business-trip', {
+        method: 'POST', headers,
+        body: JSON.stringify({
+          employeeId: btEmployeeId,
+          startDate: btStartDate,
+          endDate: btEndDate,
+          destination: btDestination,
+          purpose: btPurpose
+        })
+      });
+      setBtEmployeeId(''); setBtStartDate(''); setBtEndDate(''); setBtDestination(''); setBtPurpose('');
+      fetchAdditionalData();
+      alert('出差申请已提交');
+    } catch (e) {
+      alert('提交失败');
+    }
+  };
+
+  const handleApproveOvertime = async (id: string, approved: boolean) => {
+    try {
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+      await fetch(`/api/attendance/overtime/${id}/approve`, {
+        method: 'PUT', headers,
+        body: JSON.stringify({ approved })
+      });
+      fetchAdditionalData();
+    } catch (e) {
+      alert('审批失败');
+    }
+  };
+
+  const handleApproveBusinessTrip = async (id: string, approved: boolean) => {
+    try {
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+      await fetch(`/api/attendance/business-trip/${id}/approve`, {
+        method: 'PUT', headers,
+        body: JSON.stringify({ approved })
+      });
+      fetchAdditionalData();
+    } catch (e) {
+      alert('审批失败');
+    }
+  };
 
   useEffect(() => {
     if (clockStatusMsg) {

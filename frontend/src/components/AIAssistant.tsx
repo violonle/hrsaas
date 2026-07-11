@@ -6,6 +6,7 @@ import { Employee } from '../types';
 interface AIAssistantProps {
   employees: Employee[];
   darkMode: boolean;
+  token?: string;
 }
 
 interface ChatMessage {
@@ -13,7 +14,7 @@ interface ChatMessage {
   text: string;
 }
 
-export default function AIAssistant({ employees, darkMode }: AIAssistantProps) {
+export default function AIAssistant({ employees, darkMode, token }: AIAssistantProps) {
   const [subTab, setSubTab] = useState<'chat' | 'turnover'>('chat');
 
   // General Chat States
@@ -28,7 +29,7 @@ export default function AIAssistant({ employees, darkMode }: AIAssistantProps) {
   const [turnoverReport, setTurnoverReport] = useState('');
   const [isPredicting, setIsPredicting] = useState(false);
 
-  // Handle General HR Chat
+  // Handle General HR Chat - 支持多轮对话
   const handleSendChat = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!chatInput.trim()) return;
@@ -39,11 +40,22 @@ export default function AIAssistant({ employees, darkMode }: AIAssistantProps) {
     setIsChatLoading(true);
 
     try {
-      const response = await fetch('/api/ai/chat', {
+      // 构建对话历史
+      const history = chatMessages.map(msg => ({
+        role: msg.sender === 'user' ? 'user' : 'model',
+        content: msg.text
+      }));
+
+      // 使用multiTurnChat API支持多轮对话
+      const response = await fetch('/api/ai/chat/session', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
         body: JSON.stringify({
-          question: userMsg
+          history,
+          message: userMsg
         })
       });
 
@@ -74,7 +86,10 @@ export default function AIAssistant({ employees, darkMode }: AIAssistantProps) {
     try {
       const response = await fetch('/api/ai/predict-turnover', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
         body: JSON.stringify({
           employeeId: emp.id
         })

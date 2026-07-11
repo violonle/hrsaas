@@ -32,21 +32,26 @@ export class PerformanceService {
     });
   }
 
-  async findRecords(cycleId: string) {
+  async findRecords(cycleId: string, tenantId?: string) {
     return this.prisma.performanceRecord.findMany({
-      where: { cycleId, deleted: 0 },
+      where: {
+        cycleId,
+        deleted: 0,
+        ...(tenantId && {
+          employee: { tenantId, deleted: 0 },
+        }),
+      },
       include: {
-        employee: { select: { id: true, name: true, employeeNo: true } },
+        employee: {
+          select: { id: true, name: true, employeeNo: true, tenantId: true },
+        },
         cycle: { select: { id: true, name: true } },
       },
       orderBy: { createTime: 'desc' },
     });
   }
 
-  async createRecord(dto: {
-    cycleId: string;
-    employeeId: string;
-  }) {
+  async createRecord(dto: { cycleId: string; employeeId: string }) {
     return this.prisma.performanceRecord.create({
       data: {
         cycleId: dto.cycleId,

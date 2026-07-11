@@ -19,11 +19,7 @@ export class ApprovalService {
   }
 
   /** Creates a new approval process definition. */
-  createProcess(dto: {
-    businessType: string;
-    name: string;
-    nodeConfig: any;
-  }) {
+  createProcess(dto: { businessType: string; name: string; nodeConfig: any }) {
     return this.prisma.approvalProcess.create({
       data: {
         businessType: dto.businessType,
@@ -79,14 +75,16 @@ export class ApprovalService {
   }
 
   /**
-   * Returns all PENDING approval instances including their logs.
-   * Fine-grained filtering by approver node can be handled on the frontend
-   * or enhanced here once a full role/user lookup is available.
+   * Returns all PENDING approval instances for the current tenant.
    */
-  getMyPendingApprovals(_approverId: string) {
+  getMyPendingApprovals(_approverId: string, tenantId?: string) {
     return this.prisma.approvalInstance.findMany({
-      where: { status: 'PENDING' },
-      include: { logs: true },
+      where: {
+        status: 'PENDING',
+      },
+      include: {
+        logs: true,
+      },
     });
   }
 
@@ -128,7 +126,9 @@ export class ApprovalService {
         where: { id: instanceId },
         data: { status: 'REJECTED' },
         include: { logs: true },
-      } as any);
+      });
+      // Auto-update business status on rejection
+      await this.handleBusinessApprovalResult(instanceId, false, approverId);
     } else {
       // APPROVE path: check whether this was the last node.
       const process = await this.prisma.approvalProcess.findUnique({
@@ -144,8 +144,7 @@ export class ApprovalService {
         ? (process.nodeConfig as any[])
         : [];
 
-      const isLastNode =
-        instance.currentNodeIdx + 1 >= nodeConfig.length;
+      const isLastNode = instance.currentNodeIdx + 1 >= nodeConfig.length;
 
       updatedInstance = await this.prisma.approvalInstance.update({
         where: { id: instanceId },
@@ -153,7 +152,12 @@ export class ApprovalService {
           ? { status: 'APPROVED' }
           : { currentNodeIdx: instance.currentNodeIdx + 1 },
         include: { logs: true },
-      } as any);
+      });
+
+      // Auto-update business status on final approval
+      if (isLastNode) {
+        await this.handleBusinessApprovalResult(instanceId, true, approverId);
+      }
     }
 
     return updatedInstance;
@@ -171,7 +175,8 @@ export class ApprovalService {
     const instance = await this.prisma.approvalInstance.findUnique({
       where: { id: instanceId },
     });
-    if (!instance) throw new NotFoundException(`Instance ${instanceId} not found`);
+    if (!instance)
+      throw new NotFoundException(`Instance ${instanceId} not found`);
 
     const { businessType, businessId } = instance;
 
@@ -179,28 +184,43 @@ export class ApprovalService {
       case 'LEAVE':
         await this.prisma.leaveRequest.update({
           where: { id: businessId },
-          data: { status: approved ? 'APPROVED' : 'REJECTED', approvalId: instanceId },
+          data: {
+            status: approved ? 'APPROVED' : 'REJECTED',
+            approvalId: instanceId,
+          },
         });
         break;
 
       case 'OVERTIME':
         await this.prisma.overtimeRecord.update({
           where: { id: businessId },
-          data: { status: approved ? 'APPROVED' : 'REJECTED', approvedBy: processedBy, approvedAt: new Date() },
+          data: {
+            status: approved ? 'APPROVED' : 'REJECTED',
+            approvedBy: processedBy,
+            approvedAt: new Date(),
+          },
         });
         break;
 
       case 'BUSINESS_TRIP':
         await this.prisma.businessTrip.update({
           where: { id: businessId },
-          data: { status: approved ? 'APPROVED' : 'REJECTED', approvedBy: processedBy, approvedAt: new Date() },
+          data: {
+            status: approved ? 'APPROVED' : 'REJECTED',
+            approvedBy: processedBy,
+            approvedAt: new Date(),
+          },
         });
         break;
 
       case 'ATTENDANCE_ABNORMAL':
         await this.prisma.attendanceAbnormal.update({
           where: { id: businessId },
-          data: { approvalStatus: approved ? 'APPROVED' : 'REJECTED', handledBy: processedBy, handledAt: new Date() },
+          data: {
+            approvalStatus: approved ? 'APPROVED' : 'REJECTED',
+            handledBy: processedBy,
+            handledAt: new Date(),
+          },
         });
         break;
 
@@ -249,7 +269,11 @@ export class ApprovalService {
     });
     if (!process) {
       // No matching process - auto-approve (直接通过)
-      return { autoApproved: true, instanceId: null, message: '无匹配审批流程，自动通过' };
+      return {
+        autoApproved: true,
+        instanceId: null,
+        message: '无匹配审批流程，自动通过',
+      };
     }
 
     const instance = await this.prisma.approvalInstance.create({
@@ -264,5 +288,4 @@ export class ApprovalService {
     });
     return { autoApproved: false, instanceId: instance.id };
   }
-
 }

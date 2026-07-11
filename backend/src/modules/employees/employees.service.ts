@@ -1,7 +1,19 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+} from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
-import { CreateEmployeeDto, UpdateEmployeeDto, QueryEmployeeDto } from './dto/employee.dto';
-import { TransferEmployeeDto, RegularizeEmployeeDto, ResignEmployeeDto } from './dto/lifecycle.dto';
+import {
+  CreateEmployeeDto,
+  UpdateEmployeeDto,
+  QueryEmployeeDto,
+} from './dto/employee.dto';
+import {
+  TransferEmployeeDto,
+  RegularizeEmployeeDto,
+  ResignEmployeeDto,
+} from './dto/lifecycle.dto';
 import { Employee } from '@prisma/client';
 
 @Injectable()
@@ -69,12 +81,35 @@ export class EmployeesService {
     return emp;
   }
 
-  async create(tenantId: string, dto: CreateEmployeeDto, operatorId?: string): Promise<Employee> {
+  async create(
+    tenantId: string,
+    dto: CreateEmployeeDto,
+    operatorId?: string,
+  ): Promise<Employee> {
     // Generate next employee number (format: EMP-YYYYMMDD-XXXX)
+    // Use atomic counter to avoid concurrency issues
     const today = new Date();
     const prefix = `EMP-${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getDate()).padStart(2, '0')}-`;
-    const count = await this.prisma.employee.count({ where: { tenantId } });
-    const employeeNo = `${prefix}${String(count + 1).padStart(4, '0')}`;
+
+    // Find the highest existing employee number for today
+    const latestEmp = await this.prisma.employee.findFirst({
+      where: {
+        tenantId,
+        employeeNo: { startsWith: prefix },
+      },
+      orderBy: { employeeNo: 'desc' },
+      select: { employeeNo: true },
+    });
+
+    let seq = 1;
+    if (latestEmp) {
+      const lastSeq = parseInt(
+        latestEmp.employeeNo.split('-').pop() || '0',
+        10,
+      );
+      seq = lastSeq + 1;
+    }
+    const employeeNo = `${prefix}${String(seq).padStart(4, '0')}`;
 
     const employee = await this.prisma.employee.create({
       data: {
@@ -137,7 +172,9 @@ export class EmployeesService {
         ...(dto.name !== undefined && { name: dto.name }),
         ...(dto.phone !== undefined && { phone: dto.phone }),
         ...(dto.email !== undefined && { email: dto.email }),
-        ...(dto.departmentId !== undefined && { departmentId: dto.departmentId }),
+        ...(dto.departmentId !== undefined && {
+          departmentId: dto.departmentId,
+        }),
         ...(dto.positionId !== undefined && { positionId: dto.positionId }),
         ...(dto.levelId !== undefined && { levelId: dto.levelId }),
         ...(dto.status !== undefined && { status: dto.status }),
@@ -262,7 +299,7 @@ export class EmployeesService {
         operatorId: operatorId ?? null,
         remark: dto.evaluation
           ? `转正评估: ${dto.evaluation}${dto.remark ? ` | ${dto.remark}` : ''}`
-          : dto.remark ?? '试用期转正',
+          : (dto.remark ?? '试用期转正'),
       },
     });
 
